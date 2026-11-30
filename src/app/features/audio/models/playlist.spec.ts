@@ -83,4 +83,15 @@ describe('normalizePlaylist', () => {
     expect(playlist?.items?.[0].audio?.secondaryTitle).toBe('Opening');
     expect(playlist?.items?.[0].audio?.tags).toEqual(['Live']);
   });
+
+  it('keeps the cover song id from a summary or takes the first loaded item', () => {
+    expect(normalizePlaylist({ id: 2, name: 'Chill', itemCount: 3, coverAudioId: 41 })?.coverAudioId).toBe(41);
+    const loaded = normalizePlaylist({
+      id: 2,
+      name: 'Chill',
+      items: [{ position: 1, audioId: 9, audio: { id: 9, name: 'a', path: '', extension: 'mp3', title: 'A' } }],
+    });
+    expect(loaded?.coverAudioId).toBe(9);
+    expect(normalizePlaylist({ id: 2, name: 'Vacía', itemCount: 0 })?.coverAudioId).toBeUndefined();
+  });
 });
