@@ -11,4 +11,9 @@ export class PlaybackResolver {
   resolvePlaybackUrl(trackId: number): string {
     return this.config.url(`${API_PATHS.audios}/${trackId}`);
   }
+
+  /** Embedded cover of the file; the API answers 404 when there is none. */
+  resolveCoverUrl(trackId: number): string {
+    return this.config.url(`${API_PATHS.audios}/${trackId}/cover`);
+  }
 }

@@ -72,6 +72,31 @@ describe('PlayerService', () => {
     expect(audio.src).toContain('/audios/2');
   });
 
+  it('skips a track that fails to load, but stops after a few failures in a row', () => {
+    vi.useFakeTimers();
+    try {
+      const service = TestBed.inject(PlayerService);
+      const audio = { ...fakeAudio(), getAttribute: vi.fn((): string | null => 'x') };
+      const listeners = new Map<string, () => void>();
+      audio.addEventListener = vi.fn((name: string, fn: () => void) => listeners.set(name, fn));
+      service.bind(audio as unknown as HTMLAudioElement);
+
+      const many = [1, 2, 3, 4, 5, 6].map((id) => ({ ...tracks[0], id, title: `T${id}` }));
+      service.playTracks(many, 1);
+      for (let expected = 2; expected <= 4; expected++) {
+        listeners.get('error')?.();
+        vi.advanceTimersByTime(1300);
+        expect(service.current()?.id).toBe(expected);
+      }
+      listeners.get('error')?.();
+      vi.advanceTimersByTime(1300);
+      expect(service.current()?.id).toBe(4);
+      expect(service.error()).not.toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('toggles shuffle and repeat and seeks', () => {
     const service = TestBed.inject(PlayerService);
     const audio = fakeAudio();
