@@ -18,6 +18,8 @@ export interface ListenClock {
   /** Last observed playback position, in seconds. */
   position: number;
   playing: boolean;
+  /** Wall-clock time (ms) of the last playing sample. Lets throttled background updates count. */
+  sampledAt?: number;
 }
 
 export interface ListenOpen {
@@ -76,22 +78,28 @@ export function listenSample(
   positionSeconds: number,
   playing: boolean,
   maxStep = MAX_LISTEN_STEP_SECONDS,
+  now = Date.now(),
 ): ListenClock {
   if (!Number.isFinite(positionSeconds) || positionSeconds < 0) {
-    return { ...clock, playing };
+    return { ...clock, playing, sampledAt: playing ? now : undefined };
   }
   if (!playing) {
-    return { ...clock, playing: false, position: positionSeconds };
+    return { ...clock, playing: false, position: positionSeconds, sampledAt: undefined };
   }
   const delta = positionSeconds - clock.position;
-  if (delta > 0 && delta <= maxStep) {
+  // With the screen locked or the tab in the background, browsers throttle `timeupdate` to one every
+  // several seconds (or less). A forward step that real time can explain is listening, not a seek.
+  const wallSeconds = clock.playing && clock.sampledAt != null ? Math.max(0, (now - clock.sampledAt) / 1000) : 0;
+  const explainedByTime = wallSeconds > 0 && delta <= wallSeconds * 1.1 + 1;
+  if (delta > 0 && (delta <= maxStep || explainedByTime)) {
     return {
       listenedSeconds: clock.listenedSeconds + delta,
       position: positionSeconds,
       playing: true,
+      sampledAt: now,
     };
   }
-  return { ...clock, playing: true, position: positionSeconds };
+  return { ...clock, playing: true, position: positionSeconds, sampledAt: now };
 }
 
 /** Moves the cursor to a seek target. The skipped span is never added. */
