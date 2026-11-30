@@ -1,5 +1,5 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { Track, trackSecondary, trackTitle } from '../models/track';
+import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
 import {
   advance,
   createQueueCursor,
@@ -157,6 +157,45 @@ export class PlayerService {
     });
     this.error.set('');
     this.loadCurrent(true);
+  }
+
+  /** Spotify-style "play next": the track sounds right after the current one. */
+  playNext(track: Track): void {
+    this.insertTrack(track, 'next');
+  }
+
+  /** Appends the track at the end of what is left to play. */
+  addToQueue(track: Track): void {
+    this.insertTrack(track, 'end');
+  }
+
+  private insertTrack(track: Track, where: 'next' | 'end'): void {
+    const tracks = this.queue();
+    const cursor = this.cursorState();
+    if (tracks.length === 0 || cursor.index < 0 || !this.current()) {
+      this.playTracks([track], track.id);
+      return;
+    }
+    if (cursor.shuffle) {
+      const order =
+        cursor.order.length === tracks.length
+          ? [...cursor.order]
+          : shuffledIndices(tracks.length, cursor.index, Math.random);
+      const position = Math.max(0, order.indexOf(cursor.index));
+      const added = tracks.length;
+      if (where === 'next') {
+        order.splice(position + 1, 0, added);
+      } else {
+        order.push(added);
+      }
+      this.queue.set([...tracks, track]);
+      this.cursorState.set({ ...cursor, order, cursor: position });
+      return;
+    }
+    const at = where === 'next' ? cursor.index + 1 : tracks.length;
+    const nextQueue = [...tracks.slice(0, at), track, ...tracks.slice(at)];
+    this.queue.set(nextQueue);
+    this.cursorState.set({ ...cursor });
   }
 
   toggle(): void {
@@ -482,7 +521,7 @@ export class PlayerService {
     session.metadata = new MediaMetadata({
       title: trackTitle(track),
       artist: [secondary, artist].filter(Boolean).join(' · ') || 'Música',
-      album: track.album?.trim() || '',
+      album: trackAlbum(track),
       artwork: this.artwork(),
     });
     this.publishPlaybackState();
@@ -525,7 +564,7 @@ export class PlayerService {
     const track = this.current();
     if (track) {
       // Lock screens fall back to the next image when the cover is missing.
-      images.push({ src: this.resolver.resolveCoverUrl(track.id), sizes: '512x512' });
+      images.push({ src: `${this.resolver.resolveCoverUrl(track.id)}?size=512`, sizes: '512x512' });
     }
     try {
       const src = new URL('icons/icon-192.png', document.baseURI).toString();

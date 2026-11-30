@@ -10,7 +10,17 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { Track, TrackRow, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
+import {
+  Track,
+  TrackRow,
+  trackAlbum,
+  trackSecondary,
+  trackSubtitle,
+  trackTitle,
+  visibleTagNames,
+} from '../../models/track';
+import { PlaybackResolver } from '../../services/playback-resolver';
+import { PlayerService } from '../../services/player.service';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
 import { layoutRows, visibleRange } from '../../utils/virtual-window';
@@ -27,7 +37,7 @@ export function trackRowHeight(entry: TrackRow): number {
   if (entry.track?.secondaryTitle?.trim()) {
     height += ROW_ALT;
   }
-  const tagCount = entry.track?.tags.length ?? 0;
+  const tagCount = visibleTagNames(entry.track).length;
   if (tagCount > 0) {
     height += 8 + Math.ceil(tagCount / TAGS_PER_LINE) * TAG_LINE;
   }
@@ -66,6 +76,14 @@ export class AudioList {
   readonly tagSelected = output<string>();
 
   readonly menuId = signal<number | null>(null);
+  private readonly player = inject(PlayerService);
+  private readonly resolver = inject(PlaybackResolver);
+  /** Ids whose list thumbnail failed (no embedded cover). */
+  private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
+  /** Short confirmation after a queue action. */
+  readonly queueNotice = signal('');
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  protected readonly tagsOf = visibleTagNames;
   readonly dragOver = signal(-1);
   private readonly range = signal({ start: 0, end: 24 });
 
@@ -134,7 +152,41 @@ export class AudioList {
 
   coverSeed(entry: TrackRow): string {
     const track = entry.track;
-    return track?.album?.trim() || track?.artist?.trim() || (track ? trackTitle(track) : 'Música');
+    return trackAlbum(track) || track?.artist?.trim() || (track ? trackTitle(track) : 'Música');
+  }
+
+  thumbUrl(entry: TrackRow): string | null {
+    if (!entry.track || this.missingCovers().has(entry.audioId)) {
+      return null;
+    }
+    return `${this.resolver.resolveCoverUrl(entry.audioId)}?size=96`;
+  }
+
+  thumbFailed(audioId: number): void {
+    this.missingCovers.update((ids) => new Set(ids).add(audioId));
+  }
+
+  requestPlayNext(track: Track): void {
+    this.closeMenu();
+    this.player.playNext(track);
+    this.notify('Sonará a continuación');
+  }
+
+  requestQueue(track: Track): void {
+    this.closeMenu();
+    this.player.addToQueue(track);
+    this.notify('Añadida a la cola');
+  }
+
+  private notify(message: string): void {
+    this.queueNotice.set(message);
+    if (this.noticeTimer != null) {
+      clearTimeout(this.noticeTimer);
+    }
+    this.noticeTimer = setTimeout(() => {
+      this.queueNotice.set('');
+      this.noticeTimer = null;
+    }, 2200);
   }
 
   toggleMenu(audioId: number, event: Event): void {

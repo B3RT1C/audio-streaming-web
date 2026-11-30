@@ -1,6 +1,6 @@
 <button type="button" class="mini" (click)="open()" [attr.aria-expanded]="expanded()">
   <span class="mini-progress" aria-hidden="true"><span [style.width.%]="progress()"></span></span>
-  <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
+  <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (thumbUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
   <span class="now">
     <span class="title-line">
       <span class="title" [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</span>
@@ -34,7 +34,7 @@
 
 <div class="desk" aria-label="Reproductor">
   <button type="button" class="desk-id" (click)="open()">
-    <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
+    <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (thumbUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
     <span class="now">
       <span class="title-line">
         <span class="title" [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</span>

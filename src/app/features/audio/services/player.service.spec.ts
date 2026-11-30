@@ -97,6 +97,37 @@ describe('PlayerService', () => {
     }
   });
 
+  it('plays a track next or adds it to the end of the queue', () => {
+    const service = TestBed.inject(PlayerService);
+    const audio = fakeAudio();
+    service.bind(audio as unknown as HTMLAudioElement);
+    const extra = (id: number) => ({ ...tracks[0], id, title: `X${id}` });
+
+    service.playTracks(tracks, 1);
+    service.addToQueue(extra(9));
+    service.playNext(extra(8));
+    expect(service.queue().map((t) => t.id)).toEqual([1, 8, 2, 9]);
+    expect(service.current()?.id).toBe(1);
+    service.next();
+    expect(service.current()?.id).toBe(8);
+
+    service.toggleShuffle();
+    service.playNext(extra(7));
+    const order = service.playOrder().map((item) => item.track.id);
+    expect(order[order.indexOf(8) + 1]).toBe(7);
+    service.next();
+    expect(service.current()?.id).toBe(7);
+  });
+
+  it('starts playing when something is queued with nothing loaded', () => {
+    const service = TestBed.inject(PlayerService);
+    const audio = fakeAudio();
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.addToQueue(tracks[1]);
+    expect(service.current()?.id).toBe(2);
+    expect(audio.src).toContain('/audios/2');
+  });
+
   it('toggles shuffle and repeat and seeks', () => {
     const service = TestBed.inject(PlayerService);
     const audio = fakeAudio();

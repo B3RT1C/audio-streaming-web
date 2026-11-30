@@ -63,6 +63,35 @@
   }
 }
 
+.art {
+  position: relative;
+  overflow: hidden;
+
+  .thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.queue-notice {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(var(--tab-h) + var(--player-h) + 0.9rem);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--font-meta);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
 .art,
 .empty-art,
 .sk-art {

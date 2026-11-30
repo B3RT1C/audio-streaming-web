@@ -1,4 +1,13 @@
-import { normalizeTrack, normalizeTrackList, trackSecondary, trackSubtitle, trackTitle } from './track';
+import {
+  isUrlLike,
+  normalizeTrack,
+  normalizeTrackList,
+  trackAlbum,
+  trackSecondary,
+  trackSubtitle,
+  trackTitle,
+  visibleTagNames,
+} from './track';
 
 describe('normalizeTrack', () => {
   it('keeps the 0.1 fields and maps the 0.2 metadata', () => {
@@ -48,5 +57,32 @@ describe('normalizeTrack', () => {
     expect(trackTitle(track)).toBe('Solo');
     expect(track?.artist).toBeNull();
     expect(trackSubtitle(track)).toBe('');
+  });
+});
+
+describe('link-only album values', () => {
+  const base = {
+    id: 1,
+    name: 'a.m4a',
+    path: '',
+    extension: 'm4a',
+    title: 'A',
+    secondaryTitle: null,
+    artist: 'Artista',
+    durationSeconds: 1,
+    trackNumber: null,
+  };
+
+  it('hides a YouTube link stored as album but keeps real albums', () => {
+    expect(isUrlLike('youtube.com/watch?v=Pau65G1B8w0')).toBe(true);
+    expect(isUrlLike('https://www.youtube.com/watch?v=x')).toBe(true);
+    expect(isUrlLike('El Dorado')).toBe(false);
+    expect(isUrlLike('Live at YouTube Space')).toBe(false);
+    const linked = { ...base, album: 'youtube.com/watch?v=Pau65G1B8w0', tags: ['youtube.com/watch?v=Pau65G1B8w0', 'Pop'] };
+    expect(trackAlbum(linked)).toBe('');
+    expect(trackSubtitle(linked)).toBe('Artista');
+    expect(visibleTagNames(linked)).toEqual(['Pop']);
+    const real = { ...base, album: 'El Dorado', tags: [] };
+    expect(trackSubtitle(real)).toBe('Artista · El Dorado');
   });
 });

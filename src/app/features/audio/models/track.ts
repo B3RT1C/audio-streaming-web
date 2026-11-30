@@ -114,12 +114,30 @@ export function trackSecondary(track: Track | null | undefined): string {
   return track?.secondaryTitle?.trim() ?? '';
 }
 
+const URL_LIKE = /^(?:https?:\/\/|www\.)|(?:^|[./])(?:youtube\.com|youtu\.be)\//i;
+
+/** Downloaded files sometimes carry the source link as album; it is not shown as one. */
+export function isUrlLike(value: string | null | undefined): boolean {
+  return !!value && URL_LIKE.test(value.trim());
+}
+
+/** Album for display: blank when the stored value is only a link. The data is not changed. */
+export function trackAlbum(track: Track | null | undefined): string {
+  const album = track?.album?.trim() ?? '';
+  return isUrlLike(album) ? '' : album;
+}
+
+/** Tag names worth showing as chips (hides link-only derived album tags). */
+export function visibleTagNames(track: Track | null | undefined): string[] {
+  return (track?.tags ?? []).filter((tag) => !isUrlLike(tag));
+}
+
 export function trackSubtitle(track: Track | null | undefined): string {
   if (!track) {
     return '';
   }
   const artist = track.artist?.trim() ?? '';
-  const album = track.album?.trim() ?? '';
+  const album = trackAlbum(track);
   if (artist && album) {
     return `${artist} · ${album}`;
   }
