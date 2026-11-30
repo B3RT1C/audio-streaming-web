@@ -54,7 +54,7 @@ import { randomSeed } from '../../utils/playback-queue';
 import { SEARCH_DEBOUNCE_MS } from '../../utils/search-query';
 import { UPLOAD_ACCEPT, validateUploadFile } from '../../utils/upload-rules';
 
-type Section = 'home' | 'search' | 'playlists' | 'artists' | 'tags' | 'stats';
+type Section = 'home' | 'search' | 'playlists' | 'artists' | 'tags' | 'stats' | 'more';
 
 interface TagEditTarget {
   kind: 'artist' | 'playlist';
@@ -121,6 +121,8 @@ export class AudioPlayer implements OnInit {
   readonly artistQuery = signal('');
   readonly artistTagFilters = signal<string[]>([]);
   readonly artists = signal<Artist[]>([]);
+  /** A–Z ignoring case, accents and leading symbols («"Weird Al"», «!PVNDEMIK» file under W and P). */
+  readonly sortedArtists = computed(() => sortArtists(this.artists()));
   readonly tags = signal<TagSummary[]>([]);
   readonly artistsLoading = signal(false);
   readonly tagsLoading = signal(false);
@@ -1310,4 +1312,21 @@ function readLibrarySort(): LibrarySort {
   } catch {
     return 'oldest';
   }
+}
+
+const ARTIST_COLLATOR = new Intl.Collator('es', { sensitivity: 'base', numeric: true, ignorePunctuation: true });
+
+const LEADING_SYMBOLS = /^[^\p{L}\p{N}]+/u;
+
+/** Leading emoji/symbols are skipped for ordering; names with no letters or digits go last. */
+export function sortArtists<T extends { name: string }>(artists: readonly T[]): T[] {
+  const key = (name: string) => name.replace(LEADING_SYMBOLS, '');
+  return [...artists].sort((a, b) => {
+    const left = key(a.name);
+    const right = key(b.name);
+    if (!left !== !right) {
+      return left ? -1 : 1;
+    }
+    return ARTIST_COLLATOR.compare(left, right) || ARTIST_COLLATOR.compare(a.name, b.name);
+  });
 }

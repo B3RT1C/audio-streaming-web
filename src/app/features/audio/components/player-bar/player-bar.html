@@ -1,4 +1,4 @@
-<button type="button" class="mini" (click)="open()" [attr.aria-expanded]="expanded()">
+<button type="button" class="mini" (click)="open()" [attr.aria-expanded]="expanded()" (touchstart)="onSwipeStart($event)" (touchend)="onMiniSwipeEnd($event)">
   <span class="mini-progress" aria-hidden="true"><span [style.width.%]="progress()"></span></span>
   <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (thumbUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
   <span class="now">
@@ -78,11 +78,27 @@
       <span>{{ clock(player.duration()) }}</span>
     </label>
   </div>
-  <button type="button" class="queue-link" (click)="open()">Cola ({{ player.queue().length }})</button>
+  <div class="desk-right">
+    <button type="button" class="icon like" [class.on]="liked()" [attr.aria-pressed]="liked()" [attr.aria-label]="liked() ? 'Quitar de Me gusta' : 'Añadir a Me gusta'" [disabled]="!player.current() || likes.busy()" (click)="toggleLike()">
+      @if (liked()) {
+        <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
+      } @else {
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
+      }
+    </button>
+    <button type="button" class="icon queue-link" [attr.aria-label]="'Cola: ' + player.queue().length + ' canciones'" [attr.title]="'Cola (' + player.queue().length + ')'" (click)="open()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 11h12M4 16h7"/><path class="solid" d="m15 14 6 3.5-6 3.5z"/></svg>
+      <span class="queue-count">{{ player.queue().length }}</span>
+    </button>
+    <label class="volume">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7"/></svg>
+      <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" (input)="onVolume($event)">
+    </label>
+  </div>
 </div>
 
 @if (expanded()) {
-  <section class="full" role="dialog" aria-modal="true" aria-label="Reproduciendo" [style.--wash]="art().wash">
+  <section class="full" role="dialog" aria-modal="true" aria-label="Reproduciendo" [style.--wash]="art().wash" (touchstart)="onSwipeStart($event)" (touchend)="onFullSwipeEnd($event)">
     <header class="full-top">
       <button type="button" class="icon" aria-label="Cerrar reproductor" (click)="close()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -100,6 +116,7 @@
       </button>
       </div>
     </header>
+    <div class="full-main">
     <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</div>
     <div class="full-head">
       <div class="full-copy">
@@ -156,6 +173,7 @@
     @if (likeError()) {
       <p class="dock-error">{{ likeError() }}</p>
     }
+    </div>
     <div class="queue">
       <div class="queue-head">
         <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>

@@ -131,11 +131,28 @@ export class PlayerService {
     return true;
   }
 
+  /** 0..1, remembered in this browser. Phones usually ignore it (hardware volume). */
+  readonly volume = signal(readVolume());
+
+  setVolume(value: number): void {
+    const next = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 1));
+    this.volume.set(next);
+    if (this.audio) {
+      this.audio.volume = next;
+    }
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(next));
+    } catch {
+      // Not remembered; it still applies now.
+    }
+  }
+
   bind(audio: HTMLAudioElement): void {
     if (this.audio === audio) {
       return;
     }
     this.audio = audio;
+    audio.volume = this.volume();
     audio.addEventListener('timeupdate', () => {
       const position = audio.currentTime || 0;
       this.currentTime.set(position);
@@ -736,5 +753,17 @@ function writeSession(value: string | null): void {
     }
   } catch {
     // Storage full or blocked (private mode): resuming is a nice-to-have.
+  }
+}
+
+export const VOLUME_STORAGE_KEY = 'audio-streaming.volume';
+
+function readVolume(): number {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(VOLUME_STORAGE_KEY);
+    const value = raw == null ? NaN : Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 1;
+  } catch {
+    return 1;
   }
 }
