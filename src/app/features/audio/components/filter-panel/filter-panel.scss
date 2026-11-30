@@ -84,12 +84,8 @@
 }
 
 @media (min-width: 960px) {
-  .filters-toggle {
-    display: none;
-  }
-
-  .filters-body {
-    display: grid;
+  /* Collapsed on desktop too: the list is what matters, filters open on demand. */
+  .filters-body.open {
     grid-template-columns: 1fr 1fr;
   }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+Revisión de la organización de la interfaz en escritorio y móvil.
+
+- Navegación: «Biblioteca», «Buscar», «Playlists» y «Artistas» como secciones principales. En escritorio la barra lateral lleva iconos, un bloque secundario (Estadísticas, Etiquetas) y el encabezado «Tus playlists»; el formulario «Nueva lista» es compacto. En móvil la pestaña «Etiquetas» pasa a «Más» (Estadísticas, Etiquetas, Subir música) y se quita la tarjeta de Estadísticas de la Biblioteca.
+- Filtros plegados también en escritorio: la lista empieza arriba y los filtros se abren con «Filtros».
+- «Reproduciendo»: la carátula grande vuelve a ser cuadrada (antes se aplastaba en una franja). En escritorio, carátula y controles a la izquierda y la cola como panel lateral; en móvil, deslizar hacia arriba el mini reproductor lo abre y deslizar hacia abajo lo cierra.
+- Barra de escritorio: corazón «Me gusta», botón de cola con contador y control de volumen (se recuerda).
+- Artistas: filas más compactas con «Etiquetas» a la derecha y orden A–Z que salta emojis y símbolos iniciales (los nombres sin letras van al final).
+
 ## 0.5.7
 
 - Biblioteca: las canciones con la etiqueta «Sesión DJ» o «Recopilación» (archivos largos) no salen en la lista normal ni en «Aleatorio» de la Biblioteca. Un botón «Ver N sesiones y recopilaciones» las muestra (se recuerda en el navegador). Si filtras o buscas (por ejemplo por esa etiqueta) salen siempre.

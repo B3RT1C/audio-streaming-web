@@ -7,13 +7,16 @@
   <aside class="sidebar">
     <p class="brand">Música</p>
     <nav class="side-nav" aria-label="Secciones">
-      <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()">Inicio</button>
-      <button type="button" [class.active]="section() === 'search'" (click)="showSection('search')">Buscar</button>
-      <button type="button" [class.active]="section() === 'playlists' || !!activePlaylist()" (click)="showSection('playlists')">Playlists</button>
-      <button type="button" [class.active]="section() === 'artists'" (click)="showSection('artists')">Artistas</button>
-      <button type="button" [class.active]="section() === 'tags'" (click)="showSection('tags')">Etiquetas</button>
-      <button type="button" [class.active]="section() === 'stats'" (click)="showSection('stats')">Estadísticas</button>
+      <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm5 0h3v14H9zm5.3.6 2.9-.8 3.6 13.5-2.9.8z"/></svg><span>Biblioteca</span></button>
+      <button type="button" [class.active]="section() === 'search'" (click)="showSection('search')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l3.9 3.9-1.4 1.4-3.9-3.9A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg><span>Buscar</span></button>
+      <button type="button" [class.active]="section() === 'playlists' && !activePlaylist()" (click)="showSection('playlists')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h10v2H5zm0 5h10v2H5zm0 5h7v2H5zm13-8.5 4 2.5-4 2.5z"/></svg><span>Playlists</span></button>
+      <button type="button" [class.active]="section() === 'artists'" (click)="showSection('artists')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a3.4 3.4 0 1 0-3.4-3.4A3.4 3.4 0 0 0 12 12zm0 2c-3.2 0-6 1.6-6 3.6V19h12v-1.4c0-2-2.8-3.6-6-3.6z"/></svg><span>Artistas</span></button>
     </nav>
+    <nav class="side-nav side-nav-secondary" aria-label="Más">
+      <button type="button" [class.active]="section() === 'stats'" (click)="showSection('stats')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h3v10H4zm6.5 0V5h3v14h-3zM17 19v-7h3v7h-3z"/></svg><span>Estadísticas</span></button>
+      <button type="button" [class.active]="section() === 'tags'" (click)="showSection('tags')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a1.5 1.5 0 0 1-2.1 0L3 14.3V4.5A1.5 1.5 0 0 1 4.5 3h9.8l6.3 6.3a1.5 1.5 0 0 1 0 2.1zM7.2 8.2a1.3 1.3 0 1 0-1.3-1.3 1.3 1.3 0 0 0 1.3 1.3z"/></svg><span>Etiquetas</span></button>
+    </nav>
+    <p class="side-heading">Tus playlists</p>
     <div class="side-lists">
       @for (playlist of playlists(); track playlist.id) {
         <button
@@ -237,7 +240,7 @@
           </div>
         } @else {
           <ul class="catalog">
-            @for (artist of artists(); track artist.id) {
+            @for (artist of sortedArtists(); track artist.id) {
               <li>
                 <button type="button" class="catalog-main" (click)="searchArtist(artist.name)">
                   <span class="art" [style.background]="cover(artist.name).background" aria-hidden="true">{{ cover(artist.name).initials }}</span>
@@ -266,6 +269,7 @@
       </section>
     } @else if (section() === 'tags') {
       <section class="view">
+        <button type="button" class="back mobile-only" (click)="showSection('more')">Más</button>
         <header class="top">
           <div>
             <h1>Etiquetas</h1>
@@ -286,9 +290,31 @@
           (deleteType)="deleteTagType($event)"
         ></app-tag-types-view>
       </section>
+    } @else if (section() === 'more') {
+      <section class="view">
+        <header class="top">
+          <div>
+            <h1>Más</h1>
+          </div>
+        </header>
+        <div class="more-list">
+          <button type="button" class="more-item" (click)="showSection('stats')">
+            <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h3v10H4zm6.5 0V5h3v14h-3zM17 19v-7h3v7h-3z"/></svg></span>
+            <span class="more-copy"><span class="more-title">Estadísticas</span><span class="more-sub">Escuchas, tiempo y rankings</span></span>
+          </button>
+          <button type="button" class="more-item" (click)="showSection('tags')">
+            <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a1.5 1.5 0 0 1-2.1 0L3 14.3V4.5A1.5 1.5 0 0 1 4.5 3h9.8l6.3 6.3a1.5 1.5 0 0 1 0 2.1zM7.2 8.2a1.3 1.3 0 1 0-1.3-1.3 1.3 1.3 0 0 0 1.3 1.3z"/></svg></span>
+            <span class="more-copy"><span class="more-title">Etiquetas</span><span class="more-sub">Géneros, idiomas y tus etiquetas</span></span>
+          </button>
+          <button type="button" class="more-item" [disabled]="uploading()" (click)="openFilePicker()">
+            <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></span>
+            <span class="more-copy"><span class="more-title">Subir música</span><span class="more-sub">Archivos de audio desde este dispositivo</span></span>
+          </button>
+        </div>
+      </section>
     } @else if (section() === 'stats') {
       <section class="view">
-        <button type="button" class="back" (click)="showLibrary()">Inicio</button>
+        <button type="button" class="back mobile-only" (click)="showSection('more')">Más</button>
         <app-stats-view
           (openAudio)="openStatsAudio($event)"
           (openArtist)="openStatsArtist($event)"
@@ -310,15 +336,6 @@
             </button>
           </div>
         </header>
-        <button type="button" class="stats-entry" (click)="showSection('stats')">
-          <span class="stats-entry-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M4 19V9h3v10H4zm6.5 0V5h3v14h-3zM17 19v-7h3v7h-3z"/></svg>
-          </span>
-          <span class="stats-entry-copy">
-            <span class="stats-entry-title">Estadísticas</span>
-            <span class="stats-entry-sub">Escuchas, tiempo y rankings</span>
-          </span>
-        </button>
         <app-facet-search
           [query]="query()"
           [tokens]="facetTokens()"
@@ -370,8 +387,8 @@
 
   <nav class="tabbar" aria-label="Navegación">
     <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20h-6v-5H10v5H4z"/></svg>
-      Inicio
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm5 0h3v14H9zm5.3.6 2.9-.8 3.6 13.5-2.9.8z"/></svg>
+      Biblioteca
     </button>
     <button type="button" [class.active]="section() === 'search'" (click)="showSection('search')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l3.9 3.9-1.4 1.4-3.9-3.9A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg>
@@ -385,9 +402,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a3.4 3.4 0 1 0-3.4-3.4A3.4 3.4 0 0 0 12 12zm0 2c-3.2 0-6 1.6-6 3.6V19h12v-1.4c0-2-2.8-3.6-6-3.6z"/></svg>
       Artistas
     </button>
-    <button type="button" [class.active]="section() === 'tags'" (click)="showSection('tags')">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a1.5 1.5 0 0 1-2.1 0L3 14.3V4.5A1.5 1.5 0 0 1 4.5 3h9.8l6.3 6.3a1.5 1.5 0 0 1 0 2.1zM7.2 8.2a1.3 1.3 0 1 0-1.3-1.3 1.3 1.3 0 0 0 1.3 1.3z"/></svg>
-      Etiquetas
+    <button type="button" [class.active]="section() === 'more' || section() === 'stats' || section() === 'tags'" (click)="showSection('more')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zm6 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6zm6 0a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z"/></svg>
+      Más
     </button>
   </nav>
 </div>
