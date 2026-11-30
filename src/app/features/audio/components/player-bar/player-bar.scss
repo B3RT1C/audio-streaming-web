@@ -254,6 +254,21 @@ svg {
   text-align: center;
 }
 
+.full-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  .full-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .like {
+    flex: none;
+  }
+}
+
 .full-top {
   display: flex;
   align-items: center;

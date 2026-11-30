@@ -98,6 +98,7 @@
       @if (entry.track) {
         <button type="button" role="menuitem" (click)="requestPlayNext(entry.track)">Reproducir a continuación</button>
         <button type="button" role="menuitem" (click)="requestQueue(entry.track)">Añadir a la cola</button>
+        <button type="button" role="menuitem" [disabled]="!likes.ready() || likes.busy()" (click)="requestLike(entry.track)">{{ likes.isLiked(entry.audioId) ? 'Quitar de Me gusta' : 'Añadir a Me gusta' }}</button>
         <button type="button" role="menuitem" (click)="requestEdit(entry.track)">Editar</button>
       }
       @if (entry.track && mode() === 'library') {

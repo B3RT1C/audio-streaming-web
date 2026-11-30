@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap } from 'rxjs/operators';
 import { AudioList } from '../../components/audio-list/audio-list';
@@ -24,6 +24,7 @@ import { PlaylistService } from '../../services/playlist-service';
 import { toUserMessage } from '../../utils/api-error';
 import { coverArt } from '../../utils/cover-art';
 import { PlaybackResolver } from '../../services/playback-resolver';
+import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
 import {
@@ -68,6 +69,7 @@ export class AudioPlayer implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly player = inject(PlayerService);
   private readonly resolver = inject(PlaybackResolver);
+  private readonly likes = inject(LikesService);
   /** Playlist cover ids that 404'd (first song has no embedded art). */
   private readonly missingPlaylistCovers = signal<ReadonlySet<number>>(new Set());
 
@@ -208,6 +210,12 @@ export class AudioPlayer implements OnInit {
   });
 
   constructor() {
+    // A heart in the player changes "Me gusta": refresh the playlist counts.
+    effect(() => {
+      if (this.likes.version() > 0) {
+        untracked(() => this.reloadPlaylists());
+      }
+    });
     this.destroyRef.onDestroy(() => {
       window.clearTimeout(this.libraryTimer);
       window.clearTimeout(this.playlistTimer);
