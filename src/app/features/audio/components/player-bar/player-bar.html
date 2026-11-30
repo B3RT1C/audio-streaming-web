@@ -88,9 +88,17 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <p>Reproduciendo</p>
+      <div class="top-actions">
+      <button type="button" class="icon sleep" [class.on]="player.sleepMode() !== 'off'" [attr.aria-pressed]="player.sleepMode() !== 'off'" [attr.aria-label]="'Temporizador: ' + sleepText()" [attr.title]="sleepText()" (click)="cycleSleep()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
+        @if (sleepBadge(); as badge) {
+          <span class="sleep-badge">{{ badge }}</span>
+        }
+      </button>
       <button type="button" class="icon" aria-label="Detener" [disabled]="!player.current()" (click)="player.stop()">
         <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>
       </button>
+      </div>
     </header>
     <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</div>
     <div class="full-copy">
@@ -152,6 +160,11 @@
                   }
                   <span class="q-sub">{{ subtitleOf(item.track) }}</span>
                 </button>
+                @if (!item.current) {
+                  <button type="button" class="q-remove" [attr.aria-label]="'Quitar de la cola: ' + titleOf(item.track)" (click)="player.removeTrack(item.track.id)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                  </button>
+                }
               </li>
             }
           </ol>

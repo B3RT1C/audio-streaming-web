@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, computed, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
@@ -108,6 +108,28 @@ export class PlayerBar implements AfterViewInit {
 
   close(): void {
     this.expanded.set(false);
+  }
+
+  /** Re-read every 20 s so the remaining minutes stay roughly current while the sheet is open. */
+  private readonly sleepTick = signal(Date.now());
+  private readonly sleepClock = setInterval(() => this.sleepTick.set(Date.now()), 20_000);
+  private readonly stopSleepClock = inject(DestroyRef).onDestroy(() => clearInterval(this.sleepClock));
+  readonly sleepText = computed(() => this.player.sleepLabel(this.sleepTick()));
+  readonly sleepBadge = computed(() => {
+    const mode = this.player.sleepMode();
+    if (mode === 'off') {
+      return '';
+    }
+    if (mode === 'track') {
+      return '♪';
+    }
+    const left = Math.max(1, Math.ceil((this.player.sleepEndsAt() - this.sleepTick()) / 60_000));
+    return String(left);
+  });
+
+  cycleSleep(): void {
+    this.player.cycleSleep();
+    this.sleepTick.set(Date.now());
   }
 
   togglePlay(event: Event): void {

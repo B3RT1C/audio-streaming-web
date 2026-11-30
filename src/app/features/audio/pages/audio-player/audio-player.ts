@@ -996,7 +996,9 @@ export class AudioPlayer implements OnInit {
           if (!this.filtersActive()) {
             this.results.set(tracks);
           }
-          this.player.syncCatalog(tracks);
+          if (!this.player.restoreSession(tracks)) {
+            this.player.syncCatalog(tracks);
+          }
           this.searching.set(false);
           this.firstLoad.set(false);
           this.libraryError.set('');
