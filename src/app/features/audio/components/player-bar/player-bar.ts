@@ -1,6 +1,7 @@
 import { AfterViewInit, Component, computed, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
+import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
 
@@ -12,6 +13,25 @@ import { formatClock } from '../../utils/format-time';
 export class PlayerBar implements AfterViewInit {
   readonly player = inject(PlayerService);
   readonly expanded = signal(false);
+  private readonly resolver = inject(PlaybackResolver);
+  /** Track ids whose cover failed to load (no embedded picture). */
+  private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
+
+  readonly coverUrl = computed(() => {
+    const track = this.player.current();
+    if (!track || this.missingCovers().has(track.id)) {
+      return null;
+    }
+    return this.resolver.resolveCoverUrl(track.id);
+  });
+
+  coverFailed(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.missingCovers.update((ids) => new Set(ids).add(track.id));
+  }
 
   @ViewChild('audio') audioRef!: ElementRef<HTMLAudioElement>;
 

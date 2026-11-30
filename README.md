@@ -87,6 +87,15 @@ Para apuntar a otro sitio, edita `config.json` junto al `index.html` publicado (
 }
 ```
 
+Si el API está en la misma máquina pero en otro puerto, basta con `apiPort` (se mantiene el host de la página, así vale igual por LAN y por Tailscale):
+
+```json
+{
+  "apiUrl": "",
+  "apiPort": 8090
+}
+```
+
 `apiUrl` vacío, o un fichero ausente, dejan el valor por defecto. No hace falta recompilar: se lee cada vez que se abre la página.
 
 La página y el API siguen yendo en orígenes distintos (por ejemplo la web en el puerto 8083 y el API en el 8080). El backend tiene que permitir el origen de la página en CORS.
