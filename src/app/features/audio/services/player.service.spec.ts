@@ -317,4 +317,14 @@ describe('PlayerService', () => {
       vi.useRealTimers();
     }
   });
+
+  it('clears everything after the current song', () => {
+    const service = TestBed.inject(PlayerService);
+    service.bind(fakeAudio() as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 2);
+    service.clearUpcoming();
+    expect(service.queue().map((track) => track.id)).toEqual([2]);
+    expect(service.current()?.id).toBe(2);
+    expect(service.currentIndex()).toBe(0);
+  });
 });

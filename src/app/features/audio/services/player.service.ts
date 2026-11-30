@@ -383,6 +383,16 @@ export class PlayerService {
     }
   }
 
+  /** Drops everything except the song that is playing (Spotify's "clear queue"). */
+  clearUpcoming(): void {
+    const current = this.current();
+    if (!current) {
+      return;
+    }
+    this.queue.set([current]);
+    this.cursorState.update((cursor) => ({ ...cursor, index: 0, order: cursor.shuffle ? [0] : [], cursor: 0 }));
+  }
+
   syncCatalog(tracks: Track[]): void {
     const byId = new Map(tracks.map((track) => [track.id, track]));
     this.queue.update((queue) => queue.map((track) => byId.get(track.id) ?? track));
