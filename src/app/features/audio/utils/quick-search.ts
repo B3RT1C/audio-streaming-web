@@ -1,0 +1,98 @@
+import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
+
+/** Search tab: instant, client-side search over what is already loaded. Library filters stay separate. */
+export const RECENT_SEARCHES_KEY = 'audio-streaming.recent-searches';
+export const RECENT_SEARCHES_MAX = 8;
+
+export function foldText(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+export function queryTerms(query: string): string[] {
+  return foldText(query).split(' ').filter(Boolean);
+}
+
+export interface IndexedTrack {
+  track: Track;
+  text: string;
+  title: string;
+}
+
+export function indexTracks(tracks: readonly Track[]): IndexedTrack[] {
+  return tracks.map((track) => {
+    const title = foldText(trackTitle(track));
+    return {
+      track,
+      title,
+      text: [title, foldText(trackSecondary(track)), foldText(track.artist), foldText(trackAlbum(track))].join(' '),
+    };
+  });
+}
+
+/** Every term must appear; titles that start with the query rank first, then title hits, then the rest. */
+export function searchTracks(index: readonly IndexedTrack[], query: string, limit = 200): Track[] {
+  const terms = queryTerms(query);
+  if (terms.length === 0) {
+    return [];
+  }
+  const joined = terms.join(' ');
+  const scored: { track: Track; score: number; order: number }[] = [];
+  index.forEach((entry, order) => {
+    if (!terms.every((term) => entry.text.includes(term))) {
+      return;
+    }
+    const score = entry.title.startsWith(joined) ? 0 : terms.every((term) => entry.title.includes(term)) ? 1 : 2;
+    scored.push({ track: entry.track, score, order });
+  });
+  scored.sort((a, b) => a.score - b.score || a.order - b.order);
+  return scored.slice(0, limit).map((item) => item.track);
+}
+
+export function searchByName<T extends { name: string }>(items: readonly T[], query: string, limit = 12): T[] {
+  const terms = queryTerms(query);
+  if (terms.length === 0) {
+    return [];
+  }
+  const joined = terms.join(' ');
+  return items
+    .map((item, order) => ({ item, name: foldText(item.name), order }))
+    .filter((entry) => terms.every((term) => entry.name.includes(term)))
+    .sort((a, b) => Number(!a.name.startsWith(joined)) - Number(!b.name.startsWith(joined)) || a.order - b.order)
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
+
+export function readRecentSearches(): string[] {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(RECENT_SEARCHES_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '').slice(0, RECENT_SEARCHES_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Newest first, no duplicates (case/accents ignored), capped. */
+export function addRecentSearch(list: readonly string[], query: string): string[] {
+  const text = query.trim();
+  if (!text) {
+    return [...list];
+  }
+  const key = foldText(text);
+  return [text, ...list.filter((item) => foldText(item) !== key)].slice(0, RECENT_SEARCHES_MAX);
+}
+
+export function saveRecentSearches(list: readonly string[]): void {
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(list));
+  } catch {
+    // Not remembered; nothing else depends on it.
+  }
+}

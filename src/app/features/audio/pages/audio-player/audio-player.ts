@@ -31,6 +31,14 @@ import {
   sortTracks,
 } from '../../utils/library-sort';
 import { isLongMix, readShowLongMixes, saveShowLongMixes } from '../../utils/long-mixes';
+import {
+  addRecentSearch,
+  indexTracks,
+  readRecentSearches,
+  saveRecentSearches,
+  searchByName,
+  searchTracks,
+} from '../../utils/quick-search';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
@@ -225,9 +233,51 @@ export class AudioPlayer implements OnInit {
     }
   }
 
+  /** «Buscar» has its own text box; the library keeps its filters. */
+  readonly searchText = signal('');
+  readonly recentSearches = signal<string[]>(readRecentSearches());
+  private readonly trackIndex = computed(() => indexTracks(this.catalog()));
+  readonly searchSongs = computed(() => searchTracks(this.trackIndex(), this.searchText(), 200));
+  readonly searchArtistHits = computed(() => searchByName(this.sortedArtists(), this.searchText(), 8));
+  readonly searchPlaylistHits = computed(() => searchByName(this.playlists(), this.searchText(), 8));
   readonly searchEntries = computed<TrackRow[]>(() =>
-    this.shownTracks().map((track) => ({ audioId: track.id, track })),
+    this.searchSongs().map((track) => ({ audioId: track.id, track })),
   );
+
+  onSearchText(event: Event): void {
+    this.searchText.set((event.target as HTMLInputElement).value);
+  }
+
+  rememberSearch(): void {
+    const next = addRecentSearch(this.recentSearches(), this.searchText());
+    this.recentSearches.set(next);
+    saveRecentSearches(next);
+  }
+
+  useRecentSearch(query: string): void {
+    this.searchText.set(query);
+    this.rememberSearch();
+  }
+
+  clearRecentSearches(): void {
+    this.recentSearches.set([]);
+    saveRecentSearches([]);
+  }
+
+  openSearchArtist(name: string): void {
+    this.rememberSearch();
+    this.searchArtist(name);
+  }
+
+  openSearchPlaylist(id: number): void {
+    this.rememberSearch();
+    this.openPlaylist(id);
+  }
+
+  playSearchResult(track: Track): void {
+    this.rememberSearch();
+    this.playVisible(track);
+  }
 
   readonly playlistEntries = computed<TrackRow[]>(() => {
     const playlist = this.activePlaylist();
@@ -341,7 +391,8 @@ export class AudioPlayer implements OnInit {
     this.activePlaylist.set(null);
     this.renaming.set(false);
     this.playlistMenu.set(false);
-    this.section.set(this.query().trim() ? 'search' : 'home');
+    // Filters live in Biblioteca; «Buscar» is the quick text search.
+    this.section.set('home');
     this.facetTokens.set(uniqueTokens([...this.facetTokens(), token]));
     this.writeUrl();
     this.loadLibraryNow();
@@ -419,7 +470,7 @@ export class AudioPlayer implements OnInit {
       this.activePlaylist.set(null);
       this.renaming.set(false);
     }
-    if (section === 'artists') {
+    if (section === 'artists' || (section === 'search' && this.artists().length === 0)) {
       this.loadArtists();
     }
     if (section === 'tags') {
@@ -456,7 +507,7 @@ export class AudioPlayer implements OnInit {
   }
 
   playFilteredRandom(): void {
-    this.playShuffledList(this.section() === 'search' ? this.shownTracks() : this.libraryTracks());
+    this.playShuffledList(this.section() === 'search' ? this.searchSongs() : this.libraryTracks());
   }
 
   playActivePlaylistRandom(): void {
@@ -1001,7 +1052,7 @@ export class AudioPlayer implements OnInit {
     this.activePlaylist.set(null);
     this.renaming.set(false);
     this.playlistMenu.set(false);
-    this.section.set(current.q.trim() ? 'search' : 'home');
+    this.section.set('home');
     this.onLibraryFilters({ ...current, [key]: uniqueTags([...current[key], tag]) });
   }
 

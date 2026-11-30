@@ -177,17 +177,34 @@ export class PlayerBar implements AfterViewInit {
   }
 
   private swipeY: number | null = null;
+  private swipeX: number | null = null;
   private swipeAt = 0;
 
   onSwipeStart(event: TouchEvent): void {
     this.swipeY = event.touches[0]?.clientY ?? null;
+    this.swipeX = event.touches[0]?.clientX ?? null;
     this.swipeAt = Date.now();
   }
 
-  /** Swipe up on the mini player opens «Reproduciendo». */
+  /** Mini player: swipe up opens «Reproduciendo»; swipe left/right skips to the next/previous song. */
   onMiniSwipeEnd(event: TouchEvent): void {
+    const startX = this.swipeX;
+    const endX = event.changedTouches[0]?.clientX;
     const dy = this.swipeDelta(event);
-    if (dy != null && dy < -40) {
+    const dx = startX == null || endX == null ? 0 : endX - startX;
+    if (dy == null) {
+      return;
+    }
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && this.player.current()) {
+      event.preventDefault();
+      if (dx < 0) {
+        this.player.next();
+      } else {
+        this.player.previous();
+      }
+      return;
+    }
+    if (dy < -40) {
       event.preventDefault();
       this.open();
     }
