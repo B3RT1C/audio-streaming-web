@@ -1,4 +1,6 @@
 import {
+  listenSample,
+  createListenClock,
   changeListen,
   closeListen,
   createListenMachine,
@@ -27,6 +29,20 @@ function playTo(state: ListenMachine, target: number): ListenMachine {
   }
   return next;
 }
+
+describe('listen clock in a background tab', () => {
+  it('counts a throttled forward step that wall-clock time explains', () => {
+    let clock = listenSample(createListenClock(), 0, true, 3, 1_000);
+    clock = listenSample(clock, 20, true, 3, 21_000);
+    expect(clock.listenedSeconds).toBe(20);
+  });
+
+  it('still treats a jump faster than real time as a seek', () => {
+    let clock = listenSample(createListenClock(), 0, true, 3, 1_000);
+    clock = listenSample(clock, 60, true, 3, 2_000);
+    expect(clock.listenedSeconds).toBe(0);
+  });
+});
 
 describe('listen clock', () => {
   it('does not add time while paused, then continues from the paused position', () => {
