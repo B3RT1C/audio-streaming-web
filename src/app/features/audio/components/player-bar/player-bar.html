@@ -1,6 +1,6 @@
 <button type="button" class="mini" (click)="open()" [attr.aria-expanded]="expanded()">
   <span class="mini-progress" aria-hidden="true"><span [style.width.%]="progress()"></span></span>
-  <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}</span>
+  <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
   <span class="now">
     <span class="title-line">
       <span class="title" [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</span>
@@ -34,7 +34,7 @@
 
 <div class="desk" aria-label="Reproductor">
   <button type="button" class="desk-id" (click)="open()">
-    <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}</span>
+    <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
     <span class="now">
       <span class="title-line">
         <span class="title" [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</span>
@@ -92,7 +92,7 @@
         <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>
       </button>
     </header>
-    <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}</div>
+    <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</div>
     <div class="full-copy">
       <h2 [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</h2>
       @if (player.current() && secondaryOf(player.current())) {
