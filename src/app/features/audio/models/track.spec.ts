@@ -85,4 +85,11 @@ describe('link-only album values', () => {
     const real = { ...base, album: 'El Dorado', tags: [] };
     expect(trackSubtitle(real)).toBe('Artista · El Dorado');
   });
+
+  it('does not repeat the title or the artist as chips or as album', () => {
+    const single = { ...base, title: 'Majestic', album: 'MAJESTIC', tags: ['MAJESTIC', 'artista', 'Chill', '2021'] };
+    expect(visibleTagNames(single)).toEqual(['Chill', '2021']);
+    expect(trackSubtitle(single)).toBe('Artista');
+    expect(trackAlbum(single)).toBe('MAJESTIC');
+  });
 });

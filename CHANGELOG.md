@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4
+
+- Las playlists muestran como portada la carátula de su primera canción (`coverAudioId`, backend 0.5.4), en la lista y en la cabecera. Si no tiene, se queda la generada.
+- Filas más compactas en el móvil: no se repite como chip ni como álbum lo que ya dice la fila (el álbum de un single que se llama igual que la canción, o el nombre del artista). Los datos no cambian.
+
 ## 0.5.3
 
 - Al recargar la página (el móvil suele descartar pestañas en segundo plano) vuelve la última cola, la canción, el punto donde ibas y el aleatorio/repetición. Queda en pausa: no empieza a sonar sola. Se guarda en `localStorage` (`audio-streaming.player-session.v1`) cada pocos segundos y al cerrar la página; las canciones que ya no estén en la biblioteca se quitan.
