@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- Biblioteca: las canciones con la etiqueta «Sesión DJ» o «Recopilación» (archivos largos) no salen en la lista normal ni en «Aleatorio» de la Biblioteca. Un botón «Ver N sesiones y recopilaciones» las muestra (se recuerda en el navegador). Si filtras o buscas (por ejemplo por esa etiqueta) salen siempre.
+
 ## 0.5.6
 
 - Biblioteca: selector «Ordenar» (añadidas primero —por defecto, como antes—, añadidas recientemente, título A–Z, artista A–Z). Ignora mayúsculas, tildes y signos; los números van en orden natural; títulos sin letras al final. Se recuerda en el navegador.
