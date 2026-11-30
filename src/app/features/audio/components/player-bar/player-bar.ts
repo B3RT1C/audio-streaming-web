@@ -176,6 +176,55 @@ export class PlayerBar implements AfterViewInit {
     }
   }
 
+  private swipeY: number | null = null;
+  private swipeAt = 0;
+
+  onSwipeStart(event: TouchEvent): void {
+    this.swipeY = event.touches[0]?.clientY ?? null;
+    this.swipeAt = Date.now();
+  }
+
+  /** Swipe up on the mini player opens «Reproduciendo». */
+  onMiniSwipeEnd(event: TouchEvent): void {
+    const dy = this.swipeDelta(event);
+    if (dy != null && dy < -40) {
+      event.preventDefault();
+      this.open();
+    }
+  }
+
+  /** Swipe down from the top of «Reproduciendo» (not inside the queue list) closes it. */
+  onFullSwipeEnd(event: TouchEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.('.queue-scroll, input[type="range"]')) {
+      this.swipeY = null;
+      return;
+    }
+    const full = event.currentTarget as HTMLElement | null;
+    if (full && full.scrollTop > 0) {
+      this.swipeY = null;
+      return;
+    }
+    const dy = this.swipeDelta(event);
+    if (dy != null && dy > 90) {
+      this.close();
+    }
+  }
+
+  private swipeDelta(event: TouchEvent): number | null {
+    const start = this.swipeY;
+    this.swipeY = null;
+    const end = event.changedTouches[0]?.clientY;
+    if (start == null || end == null || Date.now() - this.swipeAt > 800) {
+      return null;
+    }
+    return end - start;
+  }
+
+  onVolume(event: Event): void {
+    this.player.setVolume(Number((event.target as HTMLInputElement).value));
+  }
+
   togglePlay(event: Event): void {
     event.stopPropagation();
     this.player.toggle();

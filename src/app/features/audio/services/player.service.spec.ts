@@ -327,4 +327,16 @@ describe('PlayerService', () => {
     expect(service.current()?.id).toBe(2);
     expect(service.currentIndex()).toBe(0);
   });
+
+  it('clamps, applies and remembers the volume', () => {
+    const service = TestBed.inject(PlayerService);
+    const audio = fakeAudio() as unknown as HTMLAudioElement;
+    service.bind(audio);
+    service.setVolume(0.4);
+    expect(service.volume()).toBe(0.4);
+    expect(audio.volume).toBe(0.4);
+    expect(localStorage.getItem('audio-streaming.volume')).toBe('0.4');
+    service.setVolume(7);
+    expect(service.volume()).toBe(1);
+  });
 });
