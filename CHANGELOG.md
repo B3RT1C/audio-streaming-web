@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- «Me gusta» como en Spotify: corazón en la vista «Reproduciendo» y opción «Añadir a Me gusta» / «Quitar de Me gusta» en el menú de cada canción. Usa la playlist llamada «Me gusta» (la crea con el primer me gusta si no existe) y refresca los contadores de playlists. Funciona con el backend 0.5.x tal cual.
+
 ## 0.5.4
 
 - Las playlists muestran como portada la carátula de su primera canción (`coverAudioId`, backend 0.5.4), en la lista y en la cabecera. Si no tiene, se queda la generada.
