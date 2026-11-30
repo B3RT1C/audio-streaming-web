@@ -63,7 +63,7 @@
           </form>
         } @else {
           <div class="hero">
-            <span class="hero-art" [style.background]="cover(playlist.name).background" aria-hidden="true">{{ cover(playlist.name).initials }}</span>
+            <span class="hero-art" [style.background]="cover(playlist.name).background" aria-hidden="true">{{ cover(playlist.name).initials }}@if (playlistCoverUrl(playlist, 512); as src) {<img class="art-img" [src]="src" alt="" decoding="async" (error)="playlistCoverFailed(playlist)" />}</span>
             <div class="hero-copy">
               <p class="eyebrow">Playlist</p>
               <h1 [attr.title]="playlist.name">{{ playlist.name }}</h1>
@@ -186,7 +186,7 @@
             @for (playlist of visiblePlaylists(); track playlist.id) {
               <article class="playlist-card">
                 <button type="button" class="card-open" (click)="openPlaylist(playlist.id)">
-                  <span class="card-art" [style.background]="cover(playlist.name).background">{{ cover(playlist.name).initials }}</span>
+                  <span class="card-art" [style.background]="cover(playlist.name).background">{{ cover(playlist.name).initials }}@if (playlistCoverUrl(playlist, 256); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed(playlist)" />}</span>
                   <span class="card-name" [attr.title]="playlist.name">{{ playlist.name }}</span>
                   <span class="card-meta">{{ playlist.itemCount }} {{ playlist.itemCount === 1 ? 'canción' : 'canciones' }}</span>
                 </button>

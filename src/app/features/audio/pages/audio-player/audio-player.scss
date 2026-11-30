@@ -324,6 +324,8 @@
 
 .card-art,
 .hero-art {
+  position: relative;
+  overflow: hidden;
   display: grid;
   place-items: center;
   color: #fff;
@@ -331,6 +333,14 @@
   letter-spacing: 0.04em;
   border-radius: 8px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .card-art {

@@ -23,6 +23,7 @@ import { PlayerService } from '../../services/player.service';
 import { PlaylistService } from '../../services/playlist-service';
 import { toUserMessage } from '../../utils/api-error';
 import { coverArt } from '../../utils/cover-art';
+import { PlaybackResolver } from '../../services/playback-resolver';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
 import {
@@ -66,6 +67,9 @@ export class AudioPlayer implements OnInit {
   private readonly catalogService = inject(CatalogService);
   private readonly destroyRef = inject(DestroyRef);
   readonly player = inject(PlayerService);
+  private readonly resolver = inject(PlaybackResolver);
+  /** Playlist cover ids that 404'd (first song has no embedded art). */
+  private readonly missingPlaylistCovers = signal<ReadonlySet<number>>(new Set());
 
   @ViewChild('fileInput') fileInput!: ElementRef<HTMLInputElement>;
 
@@ -73,6 +77,21 @@ export class AudioPlayer implements OnInit {
   readonly section = signal<Section>('home');
   readonly playlistMenu = signal(false);
   readonly cover = coverArt;
+
+  playlistCoverUrl(playlist: { coverAudioId?: number | null }, size: number): string | null {
+    const id = playlist.coverAudioId;
+    if (id == null || this.missingPlaylistCovers().has(id)) {
+      return null;
+    }
+    return `${this.resolver.resolveCoverUrl(id)}?size=${size}`;
+  }
+
+  playlistCoverFailed(playlist: { coverAudioId?: number | null }): void {
+    const id = playlist.coverAudioId;
+    if (id != null) {
+      this.missingPlaylistCovers.update((ids) => new Set(ids).add(id));
+    }
+  }
   readonly query = signal('');
   readonly facetTokens = signal<FilterToken[]>([]);
   readonly facetSuggestions = signal<FilterSuggestion[]>([]);
