@@ -1,5 +1,5 @@
 import { AfterViewInit, Component, computed, ElementRef, inject, signal, ViewChild } from '@angular/core';
-import { trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
+import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
@@ -23,6 +23,12 @@ export class PlayerBar implements AfterViewInit {
       return null;
     }
     return this.resolver.resolveCoverUrl(track.id);
+  });
+
+  /** Small JPEG for the mini player; the full view uses the original picture. */
+  readonly thumbUrl = computed(() => {
+    const url = this.coverUrl();
+    return url ? `${url}?size=128` : null;
   });
 
   coverFailed(): void {
@@ -75,7 +81,7 @@ export class PlayerBar implements AfterViewInit {
 
   readonly art = computed(() => {
     const track = this.player.current();
-    return coverArt(track?.album?.trim() || track?.artist?.trim() || (track ? trackTitle(track) : 'Música'));
+    return coverArt(trackAlbum(track) || track?.artist?.trim() || (track ? trackTitle(track) : 'Música'));
   });
 
   ngAfterViewInit(): void {
