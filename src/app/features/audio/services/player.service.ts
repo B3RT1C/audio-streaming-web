@@ -456,6 +456,12 @@ export class PlayerService {
     }
     this.pageHideBound = true;
     window.addEventListener('pagehide', this.onPageHide);
+    // Mobile browsers often discard a background tab without `pagehide`: report on hide too.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        this.onPageHide();
+      }
+    });
   }
 
   private onEnded(): void {

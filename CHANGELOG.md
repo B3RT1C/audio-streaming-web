@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3 — 2026-12-01
+
+- Estadísticas: con la pantalla bloqueada o la pestaña en segundo plano el navegador manda la posición cada varios segundos, y esos saltos se tomaban por «adelantar» y no sumaban. Ahora cuenta el avance que el tiempo real explica; un salto más rápido que el reloj sigue sin contar.
+- La escucha en curso se envía también al ocultar la página (cambiar de app o bloquear), no solo al cerrarla; con backend 0.5.5 el envío definitivo amplía ese parcial.
+
 ## 0.6.2 — 2026-12-01
 
 - «Inicio» en lo alto de Biblioteca: accesos rápidos a «Me gusta» y tus listas más grandes, «Escuchado hace poco», «Lo que más escuchas» (según lo reproducido en este dispositivo) y «Añadido recientemente». Se puede ocultar y se recuerda.
