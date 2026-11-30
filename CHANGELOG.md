@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.6
+
+- Biblioteca: selector «Ordenar» (añadidas primero —por defecto, como antes—, añadidas recientemente, título A–Z, artista A–Z). Ignora mayúsculas, tildes y signos; los números van en orden natural; títulos sin letras al final. Se recuerda en el navegador.
+- Cola: botón «Vaciar cola» (deja solo la canción actual).
+- Atajos de teclado en escritorio (no actúan mientras escribes): Espacio reproduce/pausa, Mayús+→ / Mayús+← siguiente/anterior, Esc cierra «Reproduciendo».
+
 ## 0.5.5
 
 - «Me gusta» como en Spotify: corazón en la vista «Reproduciendo» y opción «Añadir a Me gusta» / «Quitar de Me gusta» en el menú de cada canción. Usa la playlist llamada «Me gusta» (la crea con el primer me gusta si no existe) y refresca los contadores de playlists. Funciona con el backend 0.5.x tal cual.

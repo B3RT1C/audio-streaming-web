@@ -23,6 +23,13 @@ import { PlayerService } from '../../services/player.service';
 import { PlaylistService } from '../../services/playlist-service';
 import { toUserMessage } from '../../utils/api-error';
 import { coverArt } from '../../utils/cover-art';
+import {
+  isLibrarySort,
+  LIBRARY_SORT_OPTIONS,
+  LIBRARY_SORT_STORAGE_KEY,
+  LibrarySort,
+  sortTracks,
+} from '../../utils/library-sort';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
@@ -179,9 +186,25 @@ export class AudioPlayer implements OnInit {
 
   readonly visiblePlaylists = computed(() => this.playlistResults() ?? this.playlists());
 
+  readonly sortOptions = LIBRARY_SORT_OPTIONS;
+  readonly librarySort = signal<LibrarySort>(readLibrarySort());
+
   readonly homeEntries = computed<TrackRow[]>(() =>
-    this.shownTracks().map((track) => ({ audioId: track.id, track })),
+    sortTracks(this.shownTracks(), this.librarySort()).map((track) => ({ audioId: track.id, track })),
   );
+
+  onLibrarySort(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (!isLibrarySort(value)) {
+      return;
+    }
+    this.librarySort.set(value);
+    try {
+      localStorage.setItem(LIBRARY_SORT_STORAGE_KEY, value);
+    } catch {
+      // Not remembered; the choice still applies now.
+    }
+  }
 
   readonly searchEntries = computed<TrackRow[]>(() =>
     this.shownTracks().map((track) => ({ audioId: track.id, track })),
@@ -1260,5 +1283,14 @@ export class AudioPlayer implements OnInit {
     if (this.tagsLoaded()) {
       this.loadTags();
     }
+  }
+}
+
+function readLibrarySort(): LibrarySort {
+  try {
+    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LIBRARY_SORT_STORAGE_KEY);
+    return isLibrarySort(stored) ? stored : 'oldest';
+  } catch {
+    return 'oldest';
   }
 }

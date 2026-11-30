@@ -336,6 +336,14 @@
           (cleared)="clearLibraryFilters()"
           (suggestionsNeeded)="ensureTagCatalog()"
         ></app-filter-panel>
+        <label class="sort-row">
+          <span>Ordenar</span>
+          <select [value]="librarySort()" (change)="onLibrarySort($event)" aria-label="Ordenar la biblioteca">
+            @for (option of sortOptions; track option.value) {
+              <option [value]="option.value" [selected]="option.value === librarySort()">{{ option.label }}</option>
+            }
+          </select>
+        </label>
         <app-audio-list
           [entries]="homeEntries()"
           [selectedId]="player.current()?.id ?? -1"
