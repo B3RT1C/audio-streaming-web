@@ -127,9 +127,25 @@ export function trackAlbum(track: Track | null | undefined): string {
   return isUrlLike(album) ? '' : album;
 }
 
-/** Tag names worth showing as chips (hides link-only derived album tags). */
+/**
+ * Tag names worth showing as chips. Hides link-only derived album tags and tags
+ * that only repeat what the row already says (a single's album equal to its
+ * title, or the artist name), so rows stay one line tall on phones.
+ */
 export function visibleTagNames(track: Track | null | undefined): string[] {
-  return (track?.tags ?? []).filter((tag) => !isUrlLike(tag));
+  if (!track) {
+    return [];
+  }
+  const shown = new Set([foldTag(track.title), foldTag(track.artist)].filter(Boolean));
+  return (track.tags ?? []).filter((tag) => !isUrlLike(tag) && !shown.has(foldTag(tag)));
+}
+
+function foldTag(value: string | null | undefined): string {
+  return (value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLocaleLowerCase();
 }
 
 export function trackSubtitle(track: Track | null | undefined): string {
@@ -137,7 +153,9 @@ export function trackSubtitle(track: Track | null | undefined): string {
     return '';
   }
   const artist = track.artist?.trim() ?? '';
-  const album = trackAlbum(track);
+  const rawAlbum = trackAlbum(track);
+  // A single's album is usually its own title: showing it twice adds nothing.
+  const album = foldTag(rawAlbum) === foldTag(track.title) ? '' : rawAlbum;
   if (artist && album) {
     return `${artist} · ${album}`;
   }

@@ -28,6 +28,8 @@ export interface Playlist {
   items: PlaylistItem[] | null;
   tags: string[];
   tagItems?: AssignedTag[];
+  /** First song's id (backend 0.5.4+), used for the playlist art. */
+  coverAudioId?: number | null;
 }
 
 export function normalizePlaylistList(raw: unknown): Playlist[] {
@@ -50,7 +52,13 @@ export function normalizePlaylist(raw: unknown): Playlist | null {
   const reported = asNumber(raw['itemCount']);
   const itemCount = items != null ? items.length : (reported ?? 0);
   const tagItems = normalizeAssignedTags(raw['tags']);
-  return { id, name, itemCount, items, tags: assignedNames(tagItems), tagItems };
+  const reportedCover = asNumber(raw['coverAudioId']);
+  const coverAudioId = items != null ? (items[0]?.audioId ?? null) : (reportedCover ?? null);
+  const playlist: Playlist = { id, name, itemCount, items, tags: assignedNames(tagItems), tagItems };
+  if (coverAudioId != null) {
+    playlist.coverAudioId = coverAudioId;
+  }
+  return playlist;
 }
 
 /** Body of POST /playlists/{id}/items: { position, audioId, audio }. */

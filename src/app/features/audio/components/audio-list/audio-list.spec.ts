@@ -64,7 +64,7 @@ describe('AudioList', () => {
     fixture.componentRef.setInput('entries', [
       {
         audioId: 1,
-        track: { ...track, title: solid, secondaryTitle: spaced, artist: solid, album: spaced, tags: [solid] },
+        track: { ...track, title: solid, secondaryTitle: spaced, artist: solid, album: spaced, tags: [`${solid} live`] },
       },
     ]);
     fixture.detectChanges();
@@ -73,7 +73,7 @@ describe('AudioList', () => {
     expect(root.querySelector('.title')?.getAttribute('title')).toBe(solid);
     expect(root.querySelector('.alt')?.getAttribute('title')).toBe(spaced);
     expect(root.querySelector('.sub')?.getAttribute('title')).toBe(`${solid} · ${spaced}`);
-    expect(root.querySelector('.tag-chip')?.getAttribute('title')).toBe(solid);
+    expect(root.querySelector('.tag-chip')?.getAttribute('title')).toBe(`${solid} live`);
     expect(root.textContent).toContain(solid);
     expect(root.textContent).toContain(spaced);
     expect(root.querySelector('button[aria-label="Más opciones"]')).not.toBeNull();
