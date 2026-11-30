@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
 import {
   advance,
@@ -14,8 +14,18 @@ import {
 } from '../utils/playback-queue';
 import { playbackErrorMessage } from '../utils/api-error';
 import { PlayOrigin } from '../utils/listen-clock';
+import {
+  parseSavedSession,
+  PLAYER_SESSION_STORAGE_KEY,
+  restoreQueue,
+  toSavedSession,
+} from '../utils/player-session';
 import { PlaybackResolver } from './playback-resolver';
 import { PlayReportService } from './play-report.service';
+
+/** Sleep timer: minutes from now, until the current song ends, or off. */
+export type SleepMode = 'off' | 15 | 30 | 60 | 'track';
+export const SLEEP_MODES: readonly SleepMode[] = ['off', 15, 30, 60, 'track'];
 
 export interface PlayOrderItem {
   index: number;
@@ -39,13 +49,23 @@ export class PlayerService {
   private readonly onPageHide = () => {
     this.capturePosition();
     this.report.unload();
+    this.saveSession();
   };
+  /** Position to jump to once a restored track has loaded its metadata. */
+  private pendingSeek = 0;
+  private sessionRestoreTried = false;
+  private lastSessionSave = 0;
+  static readonly SESSION_SAVE_EVERY_MS = 5000;
 
   readonly queue = signal<Track[]>([]);
   readonly currentTime = signal(0);
   readonly duration = signal(0);
   readonly playing = signal(false);
   readonly error = signal('');
+  readonly sleepMode = signal<SleepMode>('off');
+  /** Epoch ms when a minutes-based sleep timer pauses playback; 0 when not counting down. */
+  readonly sleepEndsAt = signal(0);
+  private sleepTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly shuffle = computed(() => this.cursorState().shuffle);
   readonly repeat = computed(() => this.cursorState().repeat);
@@ -71,6 +91,46 @@ export class PlayerService {
       .filter((item): item is PlayOrderItem => item.track != null);
   });
 
+  constructor() {
+    effect(() => {
+      // Persist whenever the queue or its cursor changes.
+      this.queue();
+      this.cursorState();
+      if (this.sessionRestoreTried) {
+        this.saveSession();
+      }
+    });
+  }
+
+  /**
+   * Brings back the last queue, track, position and shuffle/repeat modes after a
+   * reload (phones often discard background tabs). It never starts playing on its own.
+   * Does nothing once something is queued or after the first call.
+   */
+  restoreSession(catalog: Track[]): boolean {
+    if (this.sessionRestoreTried) {
+      return false;
+    }
+    this.sessionRestoreTried = true;
+    if (this.queue().length > 0 || catalog.length === 0) {
+      return false;
+    }
+    const saved = parseSavedSession(readSession());
+    const restored = saved ? restoreQueue(saved, catalog) : null;
+    if (!restored) {
+      return false;
+    }
+    this.queue.set(restored.tracks);
+    this.cursorState.set(restored.cursor);
+    this.loadCurrent(false);
+    this.pendingSeek = restored.position;
+    if (restored.position > 0) {
+      this.currentTime.set(restored.position);
+      this.report.seek(restored.position);
+    }
+    return true;
+  }
+
   bind(audio: HTMLAudioElement): void {
     if (this.audio === audio) {
       return;
@@ -81,10 +141,21 @@ export class PlayerService {
       this.currentTime.set(position);
       this.report.sample(position, !audio.paused);
       this.publishPosition();
+      if (Date.now() - this.lastSessionSave > PlayerService.SESSION_SAVE_EVERY_MS) {
+        this.saveSession();
+      }
     });
     audio.addEventListener('loadedmetadata', () => {
       const nextDuration = audio.duration;
       this.duration.set(Number.isFinite(nextDuration) ? nextDuration : 0);
+      if (this.pendingSeek > 0) {
+        const target = this.pendingSeek;
+        this.pendingSeek = 0;
+        if (!Number.isFinite(nextDuration) || target < nextDuration - 1) {
+          audio.currentTime = target;
+          this.currentTime.set(target);
+        }
+      }
       this.publishPosition();
     });
     audio.addEventListener('playing', () => {
@@ -115,7 +186,9 @@ export class PlayerService {
     this.bindPageHide();
     this.report.retryPending();
     if (this.current()) {
+      const restoredPosition = this.pendingSeek;
       this.loadCurrent(false);
+      this.pendingSeek = restoredPosition;
     }
   }
 
@@ -332,6 +405,15 @@ export class PlayerService {
       : 'Aleatorio';
   }
 
+  private saveSession(): void {
+    this.lastSessionSave = Date.now();
+    const position = this.audio && Number.isFinite(this.audio.currentTime) && this.audio.currentTime > 0
+      ? this.audio.currentTime
+      : this.pendingSeek || this.currentTime();
+    const saved = toSavedSession(this.queue(), this.cursorState(), position);
+    writeSession(saved ? JSON.stringify(saved) : null);
+  }
+
   private capturePosition(forcePlaying = false): void {
     const audio = this.audio;
     if (!audio) {
@@ -350,7 +432,54 @@ export class PlayerService {
   }
 
   private onEnded(): void {
+    if (this.sleepMode() === 'track') {
+      this.setSleep('off');
+      this.report.close(true);
+      this.pause();
+      return;
+    }
     this.applyAdvance('ended');
+  }
+
+  /** Cycles off → 15 → 30 → 60 min → end of song → off. */
+  cycleSleep(): SleepMode {
+    const at = SLEEP_MODES.indexOf(this.sleepMode());
+    const next = SLEEP_MODES[(at + 1) % SLEEP_MODES.length];
+    this.setSleep(next);
+    return next;
+  }
+
+  setSleep(mode: SleepMode, now: number = Date.now()): void {
+    if (this.sleepTimer != null) {
+      clearTimeout(this.sleepTimer);
+      this.sleepTimer = null;
+    }
+    this.sleepMode.set(mode);
+    if (typeof mode !== 'number') {
+      this.sleepEndsAt.set(0);
+      return;
+    }
+    const ms = mode * 60_000;
+    this.sleepEndsAt.set(now + ms);
+    this.sleepTimer = setTimeout(() => {
+      this.sleepTimer = null;
+      this.sleepMode.set('off');
+      this.sleepEndsAt.set(0);
+      this.capturePosition();
+      this.pause();
+    }, ms);
+  }
+
+  sleepLabel(now: number = Date.now()): string {
+    const mode = this.sleepMode();
+    if (mode === 'off') {
+      return 'Temporizador apagado';
+    }
+    if (mode === 'track') {
+      return 'Se para al acabar la canción';
+    }
+    const left = Math.max(1, Math.ceil((this.sleepEndsAt() - now) / 60_000));
+    return `Se para en ${left} min`;
   }
 
   private applyAdvance(reason: 'ended' | 'next' | 'previous'): void {
@@ -412,6 +541,7 @@ export class PlayerService {
   }
 
   private loadCurrent(autoplay: boolean, end: 'completed' | 'changed' = 'changed'): void {
+    this.pendingSeek = 0;
     if (this.skipTimer != null) {
       clearTimeout(this.skipTimer);
       this.skipTimer = null;
@@ -573,5 +703,28 @@ export class PlayerService {
       // Keep whatever we have.
     }
     return images;
+  }
+}
+
+function readSession(): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(PLAYER_SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(value: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    if (value == null) {
+      localStorage.removeItem(PLAYER_SESSION_STORAGE_KEY);
+    } else {
+      localStorage.setItem(PLAYER_SESSION_STORAGE_KEY, value);
+    }
+  } catch {
+    // Storage full or blocked (private mode): resuming is a nice-to-have.
   }
 }

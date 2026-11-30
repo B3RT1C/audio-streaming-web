@@ -230,6 +230,30 @@ svg {
   animation: rise 220ms ease;
 }
 
+.top-actions {
+  display: flex;
+  align-items: center;
+}
+
+.sleep {
+  position: relative;
+}
+
+.sleep-badge {
+  position: absolute;
+  bottom: 2px;
+  right: 0;
+  min-width: 1.4rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #070708;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1rem;
+  text-align: center;
+}
+
 .full-top {
   display: flex;
   align-items: center;
@@ -368,6 +392,39 @@ svg {
 
     &.current .q-title {
       color: var(--accent);
+    }
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  li > button:first-child {
+    flex: 1 1 auto;
+  }
+
+  .q-remove {
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    color: var(--text-muted);
+
+    svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
     }
   }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Al recargar la página (el móvil suele descartar pestañas en segundo plano) vuelve la última cola, la canción, el punto donde ibas y el aleatorio/repetición. Queda en pausa: no empieza a sonar sola. Se guarda en `localStorage` (`audio-streaming.player-session.v1`) cada pocos segundos y al cerrar la página; las canciones que ya no estén en la biblioteca se quitan.
+- Temporizador para dormir en la vista «Reproduciendo» (icono de luna): 15, 30 o 60 minutos, o al acabar la canción. Muestra los minutos que quedan.
+- La cola permite quitar canciones con la ✕ de cada fila (salvo la que suena).
+
 ## 0.5.2
 
 - Menú de cada canción: «Reproducir a continuación» y «Añadir a la cola», también con el aleatorio activado. Si no suena nada, empieza a sonar. Aviso breve al hacerlo.
