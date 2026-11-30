@@ -30,6 +30,7 @@ import {
   LibrarySort,
   sortTracks,
 } from '../../utils/library-sort';
+import { isLongMix, readShowLongMixes, saveShowLongMixes } from '../../utils/long-mixes';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
@@ -189,9 +190,25 @@ export class AudioPlayer implements OnInit {
   readonly sortOptions = LIBRARY_SORT_OPTIONS;
   readonly librarySort = signal<LibrarySort>(readLibrarySort());
 
-  readonly homeEntries = computed<TrackRow[]>(() =>
-    sortTracks(this.shownTracks(), this.librarySort()).map((track) => ({ audioId: track.id, track })),
+  /** DJ sessions and compilations stay out of the plain library list unless asked for (or filtered). */
+  readonly showLongMixes = signal(readShowLongMixes());
+  readonly hiddenLongMixes = computed(() =>
+    this.filtersActive() || this.showLongMixes() ? 0 : this.catalog().filter(isLongMix).length,
   );
+  readonly libraryTracks = computed(() => {
+    const tracks = this.shownTracks();
+    return this.filtersActive() || this.showLongMixes() ? tracks : tracks.filter((track) => !isLongMix(track));
+  });
+
+  readonly homeEntries = computed<TrackRow[]>(() =>
+    sortTracks(this.libraryTracks(), this.librarySort()).map((track) => ({ audioId: track.id, track })),
+  );
+
+  toggleLongMixes(): void {
+    const next = !this.showLongMixes();
+    this.showLongMixes.set(next);
+    saveShowLongMixes(next);
+  }
 
   onLibrarySort(event: Event): void {
     const value = (event.target as HTMLSelectElement).value;
@@ -437,7 +454,7 @@ export class AudioPlayer implements OnInit {
   }
 
   playFilteredRandom(): void {
-    this.playShuffledList(this.shownTracks());
+    this.playShuffledList(this.section() === 'search' ? this.shownTracks() : this.libraryTracks());
   }
 
   playActivePlaylistRandom(): void {
