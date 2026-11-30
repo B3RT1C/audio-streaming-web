@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, computed, DestroyRef, ElementRef, inject, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, signal, ViewChild } from '@angular/core';
 import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { LikesService } from '../../services/likes.service';
@@ -150,8 +150,46 @@ export class PlayerBar implements AfterViewInit {
     this.sleepTick.set(Date.now());
   }
 
+  /**
+   * Desktop shortcuts, ignored while typing: Space plays or pauses,
+   * Shift+→ / Shift+← skip, Escape closes the full player.
+   */
+  @HostListener('window:keydown', ['$event'])
+  onKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) {
+      return;
+    }
+    if (event.key === ' ' || event.code === 'Space') {
+      if (!this.player.current() && this.player.queue().length === 0) {
+        return;
+      }
+      event.preventDefault();
+      this.player.toggle();
+    } else if (event.shiftKey && event.key === 'ArrowRight') {
+      event.preventDefault();
+      this.player.next();
+    } else if (event.shiftKey && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      this.player.previous();
+    } else if (event.key === 'Escape' && this.expanded()) {
+      this.close();
+    }
+  }
+
   togglePlay(event: Event): void {
     event.stopPropagation();
     this.player.toggle();
   }
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  if (!element || typeof element.closest !== 'function') {
+    return false;
+  }
+  if (element.isContentEditable) {
+    return true;
+  }
+  // Buttons and links react to Space themselves.
+  return element.closest('input, textarea, select, button, a, [role="button"], [role="menuitem"]') != null;
 }

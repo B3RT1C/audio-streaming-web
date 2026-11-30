@@ -157,7 +157,12 @@
       <p class="dock-error">{{ likeError() }}</p>
     }
     <div class="queue">
-      <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
+      <div class="queue-head">
+        <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
+        @if (player.queue().length > 1) {
+          <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
+        }
+      </div>
       @if (player.playOrder().length === 0) {
         <p class="queue-empty">La cola está vacía.</p>
       } @else {
