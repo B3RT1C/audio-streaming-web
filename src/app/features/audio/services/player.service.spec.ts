@@ -3,11 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Track } from '../models/track';
 import { PLAY_QUEUE_STORAGE_KEY } from '../utils/play-event-queue';
+import { PLAYER_SESSION_STORAGE_KEY } from '../utils/player-session';
 import { PlayerService } from './player.service';
 
 describe('PlayerService', () => {
   beforeEach(() => {
     localStorage.removeItem(PLAY_QUEUE_STORAGE_KEY);
+    localStorage.removeItem(PLAYER_SESSION_STORAGE_KEY);
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -248,5 +250,71 @@ describe('PlayerService', () => {
     expect(queued[0]).toMatchObject({ listenedSeconds: 30, completed: true, source: 'search' });
     await Promise.resolve();
     http.expectOne((candidate) => candidate.url.endsWith('/plays')).flush({}, { status: 200, statusText: 'OK' });
+  });
+
+  it('saves the queue and brings it back paused at the same spot after a reload', () => {
+    const first = TestBed.inject(PlayerService);
+    const audio = fakeAudio();
+    first.bind(audio as unknown as HTMLAudioElement);
+    first.restoreSession(tracks);
+    first.playTracks(tracks, 2);
+    TestBed.tick();
+    audio.currentTime = 25;
+    window.dispatchEvent(new Event('pagehide'));
+    const saved = JSON.parse(localStorage.getItem(PLAYER_SESSION_STORAGE_KEY) ?? 'null');
+    expect(saved).toMatchObject({ ids: [1, 2], index: 1, position: 25 });
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const second = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio2 = fakeAudio();
+    audio2.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    second.bind(audio2 as unknown as HTMLAudioElement);
+    expect(second.restoreSession(tracks)).toBe(true);
+    expect(second.current()?.id).toBe(2);
+    expect(audio2.src).toContain('/audios/2');
+    expect(audio2.play).not.toHaveBeenCalled();
+    expect(second.currentTime()).toBe(25);
+    listeners.get('loadedmetadata')?.forEach((handler) => handler());
+    expect(audio2.currentTime).toBe(25);
+    expect(second.restoreSession(tracks)).toBe(false);
+  });
+
+  it('pauses when the sleep timer runs out or at the end of the song', () => {
+    vi.useFakeTimers();
+    try {
+      const service = TestBed.inject(PlayerService);
+      const listeners = new Map<string, (() => void)[]>();
+      const audio = fakeAudio();
+      audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+        listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+      });
+      service.bind(audio as unknown as HTMLAudioElement);
+      service.playTracks(tracks, 1);
+
+      expect(service.cycleSleep()).toBe(15);
+      expect(service.sleepLabel()).toBe('Se para en 15 min');
+      vi.advanceTimersByTime(15 * 60_000);
+      expect(audio.pause).toHaveBeenCalled();
+      expect(service.sleepMode()).toBe('off');
+
+      service.setSleep('track');
+      audio.pause.mockClear();
+      listeners.get('ended')?.forEach((handler) => handler());
+      expect(service.current()?.id).toBe(1);
+      expect(audio.pause).toHaveBeenCalled();
+      expect(service.sleepMode()).toBe('off');
+
+      service.setSleep(30);
+      service.setSleep('off');
+      audio.pause.mockClear();
+      vi.advanceTimersByTime(31 * 60_000);
+      expect(audio.pause).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
