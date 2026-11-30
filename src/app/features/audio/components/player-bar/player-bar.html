@@ -99,6 +99,7 @@
 
 @if (expanded()) {
   <section class="full" role="dialog" aria-modal="true" aria-label="Reproduciendo" [style.--wash]="art().wash" (touchstart)="onSwipeStart($event)" (touchend)="onFullSwipeEnd($event)">
+    <span class="grabber" aria-hidden="true"></span>
     <header class="full-top">
       <button type="button" class="icon" aria-label="Cerrar reproductor" (click)="close()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
