@@ -52,6 +52,9 @@
           >
             <span class="art" [style.background]="cover(coverSeed(row.entry)).background" aria-hidden="true">
               {{ cover(coverSeed(row.entry)).initials }}
+              @if (thumbUrl(row.entry); as src) {
+                <img class="thumb" [src]="src" alt="" loading="lazy" decoding="async" (error)="thumbFailed(row.entry.audioId)" />
+              }
             </span>
             <span class="meta">
               <span class="title" [attr.title]="row.entry.track ? titleOf(row.entry.track) : null">{{ row.entry.track ? titleOf(row.entry.track) : 'Canción no disponible' }}</span>
@@ -72,9 +75,9 @@
             <span></span><span></span><span></span>
           </button>
         </div>
-        @if (row.entry.track && row.entry.track.tags.length) {
+        @if (row.entry.track && tagsOf(row.entry.track).length) {
           <div class="chips">
-            @for (tag of row.entry.track.tags; track tag) {
+            @for (tag of tagsOf(row.entry.track); track tag) {
               <button
                 type="button"
                 class="tag-chip"
@@ -93,6 +96,8 @@
     <div class="sheet" role="menu">
       <p class="sheet-title" [attr.title]="entry.track ? titleOf(entry.track) : null">{{ entry.track ? titleOf(entry.track) : 'Canción' }}</p>
       @if (entry.track) {
+        <button type="button" role="menuitem" (click)="requestPlayNext(entry.track)">Reproducir a continuación</button>
+        <button type="button" role="menuitem" (click)="requestQueue(entry.track)">Añadir a la cola</button>
         <button type="button" role="menuitem" (click)="requestEdit(entry.track)">Editar</button>
       }
       @if (entry.track && mode() === 'library') {
@@ -110,4 +115,7 @@
       }
     </div>
   }
+}
+@if (queueNotice()) {
+  <p class="queue-notice" role="status">{{ queueNotice() }}</p>
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- Menú de cada canción: «Reproducir a continuación» y «Añadir a la cola», también con el aleatorio activado. Si no suena nada, empieza a sonar. Aviso breve al hacerlo.
+- Las listas muestran la carátula real en miniatura (`GET /audios/{id}/cover?size=96`, backend 0.5.2); la barra pequeña usa `size=128` y la pantalla de bloqueo `size=512`.
+- Si el álbum guardado es solo un enlace (p. ej. `youtube.com/watch?v=…` de las descargas), no se muestra como álbum ni como chip. El dato no se modifica.
+
 ## 0.5.1
 
 - Carátulas: el reproductor (barra, vista completa y controles de la pantalla de bloqueo) muestra la portada incrustada en el fichero desde `GET /audios/{id}/cover`. Si la canción no tiene, se queda la portada generada.
