@@ -318,3 +318,11 @@ describe('AudioPlayer', () => {
     expect(fixture.componentInstance.filtersActive()).toBe(false);
   });
 });
+
+describe('sortArtists', () => {
+  it('sorts A–Z ignoring leading symbols, case and accents', async () => {
+    const { sortArtists } = await import('./audio-player');
+    const names = sortArtists([{ name: '💖' }, { name: '!PVNDEMIK' }, { name: '⭐🍅 GOURMET RACE' }, { name: '"Weird Al" Yankovic' }, { name: 'álvaro' }, { name: 'Beta' }]).map((a) => a.name);
+    expect(names).toEqual(['álvaro', 'Beta', '⭐🍅 GOURMET RACE', '!PVNDEMIK', '"Weird Al" Yankovic', '💖']);
+  });
+});
