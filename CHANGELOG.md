@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Carátulas: el reproductor (barra, vista completa y controles de la pantalla de bloqueo) muestra la portada incrustada en el fichero desde `GET /audios/{id}/cover`. Si la canción no tiene, se queda la portada generada.
+- Si una canción no se puede cargar (fichero ausente o ilegible), salta sola a la siguiente. Tras 3 fallos seguidos se para y muestra el error, para no recorrer la cola entera si el servidor está caído.
+- `config.json` acepta `apiPort`: con `apiUrl` vacío usa el host de la página en ese puerto. Ya no hace falta recompilar con otro puerto por defecto.
+
 ## 0.5.0
 
 - El reproductor cuenta el tiempo realmente escuchado (una pausa o un salto hacia delante no suman) y envía la escucha al terminar, al cambiar de canción o al cerrar la página.

@@ -6,18 +6,27 @@ export interface LocationLike {
 
 /**
  * Optional runtime override loaded from `/config.json`.
- * Leave `apiUrl` empty to use the page host on port 8080.
+ * Leave `apiUrl` empty to use the page host on `apiPort` (8080 when unset).
  */
 export interface RuntimeConfigFile {
   apiUrl?: string | null;
+  apiPort?: number | string | null;
 }
 
 export const DEFAULT_API_PORT = 8080;
 
-export function defaultApiOrigin(locationLike: LocationLike): string {
+export function defaultApiOrigin(locationLike: LocationLike, port: number = DEFAULT_API_PORT): string {
   const protocol = locationLike.protocol || 'http:';
   const hostname = locationLike.hostname || 'localhost';
-  return `${protocol}//${hostname}:${DEFAULT_API_PORT}`;
+  return `${protocol}//${hostname}:${port}`;
+}
+
+/** A valid TCP port from config, or the default. */
+export function configuredPort(value: number | string | null | undefined): number {
+  const port = typeof value === 'string' ? Number(value.trim()) : value;
+  return typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
+    ? port
+    : DEFAULT_API_PORT;
 }
 
 /** Resolves the API origin. A non-empty `apiUrl` wins; a trailing slash is stripped. */
@@ -29,7 +38,7 @@ export function resolveApiOrigin(
   if (override) {
     return override.replace(/\/+$/, '');
   }
-  return defaultApiOrigin(locationLike);
+  return defaultApiOrigin(locationLike, configuredPort(file?.apiPort));
 }
 
 export function currentLocation(): LocationLike {

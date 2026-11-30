@@ -31,6 +31,10 @@ export class PlayerService {
   private report = inject(PlayReportService);
   private audio: HTMLAudioElement | null = null;
   private pageHideBound = false;
+  /** Consecutive tracks that failed to load; stops auto-skipping after a few. */
+  private failedInARow = 0;
+  private skipTimer: ReturnType<typeof setTimeout> | null = null;
+  static readonly MAX_AUTO_SKIPS = 3;
   private readonly cursorState = signal<QueueCursor>(createQueueCursor(0, -1));
   private readonly onPageHide = () => {
     this.capturePosition();
@@ -83,6 +87,9 @@ export class PlayerService {
       this.duration.set(Number.isFinite(nextDuration) ? nextDuration : 0);
       this.publishPosition();
     });
+    audio.addEventListener('playing', () => {
+      this.failedInARow = 0;
+    });
     audio.addEventListener('play', () => {
       this.playing.set(true);
       this.publishPlaybackState();
@@ -102,6 +109,7 @@ export class PlayerService {
       }
       this.error.set(playbackErrorMessage());
       this.playing.set(false);
+      this.skipBrokenTrack();
     });
     this.installMediaSession();
     this.bindPageHide();
@@ -343,7 +351,32 @@ export class PlayerService {
     this.loadCurrent(true, reason === 'ended' ? 'completed' : 'changed');
   }
 
+  /**
+   * A missing or unreadable file should not stop the whole queue: move on to the
+   * next track, but give up after a few failures in a row (e.g. the server is down).
+   */
+  private skipBrokenTrack(): void {
+    if (this.skipTimer != null) {
+      return;
+    }
+    this.failedInARow += 1;
+    const order = this.playOrder();
+    const at = order.findIndex((item) => item.current);
+    const hasNext = at >= 0 && (at < order.length - 1 || this.repeat() === 'all');
+    if (!hasNext || order.length < 2 || this.failedInARow > PlayerService.MAX_AUTO_SKIPS) {
+      return;
+    }
+    this.skipTimer = setTimeout(() => {
+      this.skipTimer = null;
+      this.applyAdvance('next');
+    }, 1200);
+  }
+
   private loadCurrent(autoplay: boolean, end: 'completed' | 'changed' = 'changed'): void {
+    if (this.skipTimer != null) {
+      clearTimeout(this.skipTimer);
+      this.skipTimer = null;
+    }
     const track = this.current();
     const audio = this.audio;
     if (!track) {
@@ -488,11 +521,18 @@ export class PlayerService {
     if (typeof document === 'undefined') {
       return [];
     }
+    const images: MediaImage[] = [];
+    const track = this.current();
+    if (track) {
+      // Lock screens fall back to the next image when the cover is missing.
+      images.push({ src: this.resolver.resolveCoverUrl(track.id), sizes: '512x512' });
+    }
     try {
       const src = new URL('icons/icon-192.png', document.baseURI).toString();
-      return [{ src, sizes: '192x192', type: 'image/png' }];
+      images.push({ src, sizes: '192x192', type: 'image/png' });
     } catch {
-      return [];
+      // Keep whatever we have.
     }
+    return images;
   }
 }
