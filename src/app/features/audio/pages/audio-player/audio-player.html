@@ -304,7 +304,7 @@
             <p class="count">{{ trackCountLabel() }}</p>
           </div>
           <div class="top-actions">
-            <button type="button" class="btn btn-ghost shuffle-play" [disabled]="shownTracks().length === 0" (click)="playFilteredRandom()">Aleatorio</button>
+            <button type="button" class="btn btn-ghost shuffle-play" [disabled]="libraryTracks().length === 0" (click)="playFilteredRandom()">Aleatorio</button>
             <button type="button" class="plus" aria-label="Subir música" [disabled]="uploading()" (click)="openFilePicker()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
             </button>
@@ -336,6 +336,12 @@
           (cleared)="clearLibraryFilters()"
           (suggestionsNeeded)="ensureTagCatalog()"
         ></app-filter-panel>
+        <div class="list-tools">
+        @if (!filtersActive() && (showLongMixes() || hiddenLongMixes() > 0)) {
+          <button type="button" class="mix-toggle" [class.on]="showLongMixes()" (click)="toggleLongMixes()">
+            {{ showLongMixes() ? 'Ocultar sesiones y recopilaciones' : 'Ver ' + hiddenLongMixes() + ' sesiones y recopilaciones' }}
+          </button>
+        }
         <label class="sort-row">
           <span>Ordenar</span>
           <select [value]="librarySort()" (change)="onLibrarySort($event)" aria-label="Ordenar la biblioteca">
@@ -344,6 +350,7 @@
             }
           </select>
         </label>
+        </div>
         <app-audio-list
           [entries]="homeEntries()"
           [selectedId]="player.current()?.id ?? -1"
