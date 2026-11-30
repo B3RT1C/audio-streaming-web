@@ -20,6 +20,7 @@ import {
   visibleTagNames,
 } from '../../models/track';
 import { PlaybackResolver } from '../../services/playback-resolver';
+import { LikesService } from '../../services/likes.service';
 import { PlayerService } from '../../services/player.service';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
@@ -78,6 +79,7 @@ export class AudioList {
   readonly menuId = signal<number | null>(null);
   private readonly player = inject(PlayerService);
   private readonly resolver = inject(PlaybackResolver);
+  readonly likes = inject(LikesService);
   /** Ids whose list thumbnail failed (no embedded cover). */
   private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
   /** Short confirmation after a queue action. */
@@ -178,6 +180,16 @@ export class AudioList {
     this.notify('Añadida a la cola');
   }
 
+  async requestLike(track: Track): Promise<void> {
+    this.closeMenu();
+    try {
+      const liked = await this.likes.toggle(track.id);
+      this.notify(liked ? 'Añadida a Me gusta' : 'Quitada de Me gusta');
+    } catch {
+      this.notify('No se pudo guardar en Me gusta');
+    }
+  }
+
   private notify(message: string): void {
     this.queueNotice.set(message);
     if (this.noticeTimer != null) {
@@ -191,6 +203,7 @@ export class AudioList {
 
   toggleMenu(audioId: number, event: Event): void {
     event.stopPropagation();
+    void this.likes.ensureLoaded();
     this.menuId.update((current) => (current === audioId ? null : audioId));
   }
 

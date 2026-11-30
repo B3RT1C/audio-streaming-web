@@ -1,6 +1,7 @@
 import { AfterViewInit, Component, computed, DestroyRef, ElementRef, inject, signal, ViewChild } from '@angular/core';
 import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
+import { LikesService } from '../../services/likes.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
@@ -12,6 +13,9 @@ import { formatClock } from '../../utils/format-time';
 })
 export class PlayerBar implements AfterViewInit {
   readonly player = inject(PlayerService);
+  readonly likes = inject(LikesService);
+  readonly liked = computed(() => this.likes.isLiked(this.player.current()?.id));
+  readonly likeError = signal('');
   readonly expanded = signal(false);
   private readonly resolver = inject(PlaybackResolver);
   /** Track ids whose cover failed to load (no embedded picture). */
@@ -98,6 +102,7 @@ export class PlayerBar implements AfterViewInit {
       const at = order.findIndex((item) => item.current);
       this.queueStart.set(Math.max(0, (at < 0 ? 0 : at) - 2));
       this.expanded.set(true);
+      void this.likes.ensureLoaded();
     }
   }
 
@@ -126,6 +131,19 @@ export class PlayerBar implements AfterViewInit {
     const left = Math.max(1, Math.ceil((this.player.sleepEndsAt() - this.sleepTick()) / 60_000));
     return String(left);
   });
+
+  async toggleLike(): Promise<void> {
+    const id = this.player.current()?.id;
+    if (id == null) {
+      return;
+    }
+    this.likeError.set('');
+    try {
+      await this.likes.toggle(id);
+    } catch {
+      this.likeError.set('No se pudo guardar en Me gusta.');
+    }
+  }
 
   cycleSleep(): void {
     this.player.cycleSleep();
