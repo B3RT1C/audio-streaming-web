@@ -93,10 +93,25 @@
               <div class="sheet" role="menu">
                 <button type="button" role="menuitem" (click)="playlistMenu.set(false); startRename()">Renombrar</button>
                 <button type="button" role="menuitem" (click)="editPlaylistTags()">Etiquetas</button>
+                @if (offline.supported) {
+                  <button type="button" role="menuitem" [disabled]="!!offline.progress()" (click)="savePlaylistOffline()">Descargar sin conexión</button>
+                  @if (playlistOfflineCount() > 0) {
+                    <button type="button" role="menuitem" (click)="removePlaylistOffline()">Quitar descargas</button>
+                  }
+                } @else {
+                  <button type="button" role="menuitem" disabled title="Necesita HTTPS">Sin conexión: necesita HTTPS</button>
+                }
                 <button type="button" role="menuitem" class="danger" (click)="playlistMenu.set(false); deletePlaylist()">Borrar lista</button>
               </div>
             }
           </div>
+        }
+        @if (offline.progress(); as progress) {
+          <p class="offline-status" role="status">Descargando para escuchar sin conexión… {{ progress.done }}/{{ progress.total }}</p>
+        } @else if (offlineNotice()) {
+          <p class="offline-status" role="status">{{ offlineNotice() }}</p>
+        } @else if (playlistOfflineCount() > 0) {
+          <p class="offline-status">{{ playlistOfflineCount() }} de {{ playlistEntries().length }} disponibles sin conexión</p>
         }
         <app-audio-list
           [entries]="playlistEntries()"
@@ -346,6 +361,23 @@
             <span class="more-copy"><span class="more-title">Subir música</span><span class="more-sub">Archivos de audio desde este dispositivo</span></span>
           </button>
         </div>
+        <section class="offline-box" aria-labelledby="offline-title">
+          <h2 id="offline-title" class="group-title">Sin conexión</h2>
+          @if (offline.supported) {
+            <p class="hint">
+              {{ label(offline.savedIds().size, 'canción descargada', 'canciones descargadas') }} en este dispositivo@if (offline.usage(); as usage) {<span> · {{ formatBytes(usage.used) }} usados de {{ formatBytes(usage.quota) }} disponibles</span>}.
+              Descarga una playlist desde su menú ⋮ → «Descargar sin conexión».
+            </p>
+            @if (offline.savedIds().size) {
+              <button type="button" class="btn btn-ghost" (click)="clearOffline()">Borrar descargas de este dispositivo</button>
+            }
+            @if (offlineNotice()) {
+              <p class="offline-status" role="status">{{ offlineNotice() }}</p>
+            }
+          } @else {
+            <p class="hint">Escuchar sin conexión necesita HTTPS: el navegador solo permite guardar música en el dispositivo en páginas seguras (https:// o localhost). Ahora entras por http://, así que está desactivado. Se activará solo cuando la app se abra por HTTPS (falta pulsar «Enable HTTPS» en Tailscale).</p>
+          }
+        </section>
       </section>
     } @else if (section() === 'stats') {
       <section class="view">
@@ -388,6 +420,66 @@
           (cleared)="clearLibraryFilters()"
           (suggestionsNeeded)="ensureTagCatalog()"
         ></app-filter-panel>
+        @if (!filtersActive() && catalog().length) {
+          <div class="home-head">
+            <h2 class="group-title">Inicio</h2>
+            <button type="button" class="text-action" [attr.aria-expanded]="!homeHidden()" (click)="toggleHome()">{{ homeHidden() ? 'Mostrar' : 'Ocultar' }}</button>
+          </div>
+          @if (!homeHidden()) {
+          <div class="home-shelves">
+            @if (homePlaylists().length) {
+              <div class="quick-grid">
+                @for (playlist of homePlaylists(); track playlist.id) {
+                  <button type="button" class="quick-tile" (click)="openPlaylist(playlist.id)">
+                    <span class="quick-art" [style.background]="cover(playlist.name).background" aria-hidden="true">{{ cover(playlist.name).initials }}@if (playlistCoverUrl(playlist, 96); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed(playlist)" />}</span>
+                    <span class="quick-name" [attr.title]="playlist.name">{{ playlist.name }}</span>
+                  </button>
+                }
+              </div>
+            }
+            @if (homeRecent().length) {
+              <h2 class="group-title">Escuchado hace poco</h2>
+              <div class="hit-row">
+                @for (track of homeRecent(); track track.id) {
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeRecent(), track)">
+                    <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
+                    <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
+                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                  </button>
+                }
+              </div>
+            }
+            @if (homeMostPlayed().length) {
+              <h2 class="group-title">Lo que más escuchas</h2>
+              <div class="hit-row">
+                @for (track of homeMostPlayed(); track track.id) {
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeMostPlayed(), track)">
+                    <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
+                    <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
+                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                  </button>
+                }
+              </div>
+            }
+            @if (homeAdded().length) {
+              <h2 class="group-title">Añadido recientemente</h2>
+              <div class="hit-row">
+                @for (track of homeAdded(); track track.id) {
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeAdded(), track)">
+                    <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
+                    <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
+                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                  </button>
+                }
+              </div>
+            }
+            @if (!homeRecent().length) {
+              <p class="hint">Lo que escuches en este dispositivo aparecerá aquí.</p>
+            }
+          </div>
+          }
+          <h2 class="group-title">Todas las canciones</h2>
+        }
         <div class="list-tools">
         @if (!filtersActive() && (showLongMixes() || hiddenLongMixes() > 0)) {
           <button type="button" class="mix-toggle" [class.on]="showLongMixes()" (click)="toggleLongMixes()">

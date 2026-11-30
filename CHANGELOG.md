@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2 — 2026-12-01
+
+- «Inicio» en lo alto de Biblioteca: accesos rápidos a «Me gusta» y tus listas más grandes, «Escuchado hace poco», «Lo que más escuchas» (según lo reproducido en este dispositivo) y «Añadido recientemente». Se puede ocultar y se recuerda.
+- Escuchar sin conexión: en el menú de una playlist, «Descargar sin conexión» guarda sus canciones en el dispositivo (Cache Storage) y el service worker las reproduce sin red, con avance/retroceso. «Quitar descargas» y, en «Más», el espacio usado y «Borrar descargas de este dispositivo» (solo borra la copia local). La app guarda también la última copia de la biblioteca para abrirse sin red.
+- El navegador solo permite esto con HTTPS o localhost: por http:// en la LAN queda desactivado y la app explica por qué.
+
 ## 0.6.1 — 2026-12-01
 
 - «Buscar» separado de «Biblioteca»: caja de búsqueda propia (no comparte texto ni filtros con la biblioteca), búsquedas recientes (hasta 8, con «Borrar») y resultados agrupados en Playlists, Artistas y Canciones. Búsqueda local sin acentos y por varias palabras; primero los títulos que empiezan por lo escrito.
