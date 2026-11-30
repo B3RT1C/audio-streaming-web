@@ -113,49 +113,84 @@
         ></app-audio-list>
       </section>
     } @else if (section() === 'search') {
-      <section class="view">
+      <section class="view search-view">
         <header class="top">
           <h1>Buscar</h1>
-          <div class="top-actions">
-            <button type="button" class="btn btn-ghost shuffle-play" [disabled]="shownTracks().length === 0" (click)="playFilteredRandom()">Aleatorio</button>
-            <button type="button" class="plus" aria-label="Subir música" [disabled]="uploading()" (click)="openFilePicker()">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
-            </button>
-          </div>
+          @if (searchSongs().length) {
+            <div class="top-actions">
+              <button type="button" class="btn btn-ghost shuffle-play" (click)="playFilteredRandom()">Aleatorio</button>
+            </div>
+          }
         </header>
-        <app-facet-search
-          [query]="query()"
-          [tokens]="facetTokens()"
-          [suggestions]="facetSuggestions()"
-          [types]="tagTypes()"
-          (queryChange)="onFacetQuery($event)"
-          (committed)="onFacetCommit($event)"
-          (suggest)="onFacetSuggest($event)"
-        ></app-facet-search>
-        <app-filter-panel
-          mode="library"
-          [library]="libraryFilters()"
-          [suggestions]="tagNames()"
-          (libraryChange)="onLibraryFilters($event)"
-          (cleared)="clearLibraryFilters()"
-          (suggestionsNeeded)="ensureTagCatalog()"
-        ></app-filter-panel>
-        @if (searching() && !firstLoad()) {
-          <p class="hint">Buscando…</p>
+        <form class="search-box" role="search" (submit)="$event.preventDefault(); rememberSearch()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l3.9 3.9-1.4 1.4-3.9-3.9A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg>
+          <input
+            type="search"
+            enterkeyhint="search"
+            autocomplete="off"
+            aria-label="Buscar canciones, artistas o playlists"
+            placeholder="Canciones, artistas o playlists"
+            [value]="searchText()"
+            (input)="onSearchText($event)"
+          >
+          @if (searchText()) {
+            <button type="button" class="search-clear" aria-label="Borrar búsqueda" (click)="searchText.set('')">×</button>
+          }
+        </form>
+        @if (!searchText().trim()) {
+          @if (recentSearches().length) {
+            <div class="recent-head">
+              <h2 class="group-title">Búsquedas recientes</h2>
+              <button type="button" class="text-action" (click)="clearRecentSearches()">Borrar</button>
+            </div>
+            <div class="chip-row recent-chips">
+              @for (recent of recentSearches(); track recent) {
+                <button type="button" class="tag-chip" (click)="useRecentSearch(recent)"><span class="chip-name">{{ recent }}</span></button>
+              }
+            </div>
+          } @else {
+            <p class="hint">Escribe para buscar en tus {{ catalog().length }} canciones, artistas y playlists. Para filtrar por género, año o etiquetas usa «Filtros» en Biblioteca.</p>
+          }
+        } @else {
+          @if (searchPlaylistHits().length) {
+            <h2 class="group-title">Playlists</h2>
+            <div class="hit-row">
+              @for (playlist of searchPlaylistHits(); track playlist.id) {
+                <button type="button" class="hit-card" (click)="openSearchPlaylist(playlist.id)">
+                  <span class="hit-art" [style.background]="cover(playlist.name).background" aria-hidden="true">{{ cover(playlist.name).initials }}</span>
+                  <span class="hit-name" [attr.title]="playlist.name">{{ playlist.name }}</span>
+                  <span class="hit-sub">{{ label(playlist.itemCount, 'canción', 'canciones') }}</span>
+                </button>
+              }
+            </div>
+          }
+          @if (searchArtistHits().length) {
+            <h2 class="group-title">Artistas</h2>
+            <div class="hit-row">
+              @for (artist of searchArtistHits(); track artist.id) {
+                <button type="button" class="hit-card artist" (click)="openSearchArtist(artist.name)">
+                  <span class="hit-art round" [style.background]="cover(artist.name).background" aria-hidden="true">{{ cover(artist.name).initials }}</span>
+                  <span class="hit-name" [attr.title]="artist.name">{{ artist.name }}</span>
+                  <span class="hit-sub">{{ label(artist.audioCount, 'canción', 'canciones') }}</span>
+                </button>
+              }
+            </div>
+          }
+          <h2 class="group-title">Canciones{{ searchSongs().length >= 200 ? ' (primeras 200)' : '' }}</h2>
+          <app-audio-list
+            [entries]="searchEntries()"
+            [selectedId]="player.current()?.id ?? -1"
+            [loading]="firstLoad()"
+            [errorMessage]="libraryError()"
+            emptyMessage="Ninguna canción coincide."
+            mode="library"
+            (selected)="playSearchResult($event)"
+            (edit)="openEdit($event)"
+            (add)="addingTrack.set($event)"
+            (delete)="deleteTrack($event)"
+            (tagSelected)="applyTag($event)"
+          ></app-audio-list>
         }
-        <app-audio-list
-          [entries]="searchEntries()"
-          [selectedId]="player.current()?.id ?? -1"
-          [loading]="firstLoad()"
-          [errorMessage]="libraryError()"
-          emptyMessage="Nada coincide con la búsqueda."
-          mode="library"
-          (selected)="playVisible($event)"
-          (edit)="openEdit($event)"
-          (add)="addingTrack.set($event)"
-          (delete)="deleteTrack($event)"
-          (tagSelected)="applyTag($event)"
-        ></app-audio-list>
       </section>
     } @else if (section() === 'playlists') {
       <section class="view">

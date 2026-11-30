@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 — 2026-12-01
+
+- «Buscar» separado de «Biblioteca»: caja de búsqueda propia (no comparte texto ni filtros con la biblioteca), búsquedas recientes (hasta 8, con «Borrar») y resultados agrupados en Playlists, Artistas y Canciones. Búsqueda local sin acentos y por varias palabras; primero los títulos que empiezan por lo escrito.
+- Los filtros (etiquetas, género, año…) viven solo en «Biblioteca»; tocar una etiqueta abre la biblioteca filtrada.
+- Móvil: en el mini reproductor, deslizar a izquierda/derecha pasa a la siguiente/anterior canción; asa visual para cerrar «Reproduciendo» deslizando hacia abajo; márgenes seguros laterales en horizontal.
+
 ## 0.6.0
 
 Revisión de la organización de la interfaz en escritorio y móvil.

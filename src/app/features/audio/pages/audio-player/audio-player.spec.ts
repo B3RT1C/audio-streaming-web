@@ -56,9 +56,22 @@ describe('AudioPlayer', () => {
     expect(text).toContain('Directo');
     expect(text).toContain('1:35');
     fixture.componentInstance.showSection('search');
+    http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/artists')).flush([
+      { id: 4, name: 'Luna', audioCount: 9, tags: [] },
+    ]);
     fixture.detectChanges();
-    const search = fixture.nativeElement.querySelector('input[type="search"]') as HTMLInputElement;
-    expect(search.placeholder).toBe('Buscar o filtrar: género:, año:, #etiqueta');
+    const search = fixture.nativeElement.querySelector('.search-box input[type="search"]') as HTMLInputElement;
+    expect(search.placeholder).toBe('Canciones, artistas o playlists');
+    fixture.componentInstance.searchText.set('luna');
+    fixture.detectChanges();
+    const found = fixture.nativeElement.textContent as string;
+    expect(found).toContain('Artistas');
+    expect(found).toContain('Noche');
+    expect(fixture.componentInstance.searchSongs().length).toBeGreaterThan(0);
+    fixture.componentInstance.rememberSearch();
+    expect(fixture.componentInstance.recentSearches()[0]).toBe('luna');
+    fixture.componentInstance.searchText.set('');
+    fixture.componentInstance.clearRecentSearches();
     const chip = fixture.nativeElement.querySelector('.playlist-chip') as HTMLElement;
     expect(chip.textContent).toContain('Viaje');
     expect(chip.textContent).toContain('9');
@@ -242,7 +255,7 @@ describe('AudioPlayer', () => {
         },
       ]);
     fixture.detectChanges();
-    expect(fixture.componentInstance.section()).toBe('search');
+    expect(fixture.componentInstance.section()).toBe('home');
     expect(fixture.nativeElement.textContent).toContain('Night');
     expect(fixture.nativeElement.textContent).toContain('Se combina con la búsqueda');
 
