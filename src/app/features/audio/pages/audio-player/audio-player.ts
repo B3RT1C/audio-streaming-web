@@ -15,7 +15,18 @@ import { UploadDialog } from '../../components/upload-dialog/upload-dialog';
 import { Artist, FilterSuggestion, TagSummary, TagType } from '../../models/catalog';
 import { createUploadDraft, UploadDraft } from '../../models/upload-draft';
 import { Playlist, PlaylistItem } from '../../models/playlist';
-import { Track, TrackEdit, TrackRow } from '../../models/track';
+import { Track, TrackEdit, TrackRow, trackTitle } from '../../models/track';
+import { formatBytes, OfflineService } from '../../services/offline.service';
+import {
+  addPlayHistory,
+  mostPlayedTracks,
+  readHomeHidden,
+  readPlayHistory,
+  recentlyAdded,
+  recentTracks,
+  saveHomeHidden,
+  topPlaylists,
+} from '../../utils/home-shelves';
 import { StatsRank } from '../../models/stats';
 import { AudioService } from '../../services/audio-service';
 import { CatalogService } from '../../services/catalog-service';
@@ -95,6 +106,64 @@ export class AudioPlayer implements OnInit {
   readonly section = signal<Section>('home');
   readonly playlistMenu = signal(false);
   readonly cover = coverArt;
+  readonly trackTitle = trackTitle;
+
+  // «Inicio»: shelves on top of Biblioteca, built from this device's play history and the catalog.
+  readonly playHistory = signal<number[]>(readPlayHistory());
+  readonly homeHidden = signal(readHomeHidden());
+  private readonly catalogById = computed(() => new Map(this.catalog().map((track) => [track.id, track])));
+  readonly homeRecent = computed(() => recentTracks(this.playHistory(), this.catalogById()));
+  readonly homeMostPlayed = computed(() => mostPlayedTracks(this.playHistory(), this.catalogById()));
+  readonly homeAdded = computed(() =>
+    recentlyAdded(this.showLongMixes() ? this.catalog() : this.catalog().filter((track) => !isLongMix(track))),
+  );
+  readonly homePlaylists = computed(() => topPlaylists(this.playlists()));
+
+  readonly offline = inject(OfflineService);
+  readonly offlineNotice = signal('');
+  readonly formatBytes = formatBytes;
+  readonly playlistOfflineCount = computed(() => {
+    const saved = this.offline.savedIds();
+    return this.playlistEntries().filter((entry) => saved.has(entry.audioId)).length;
+  });
+
+  async savePlaylistOffline(): Promise<void> {
+    this.playlistMenu.set(false);
+    const tracks = this.playlistEntries()
+      .map((entry) => entry.track)
+      .filter((track): track is Track => track != null);
+    if (!this.offline.supported || tracks.length === 0) {
+      return;
+    }
+    const result = await this.offline.save(tracks);
+    const ok = result.done - result.failed;
+    this.offlineNotice.set(
+      result.failed
+        ? `${ok} de ${result.total} canciones disponibles sin conexión; ${result.failed} no se pudieron descargar.`
+        : `${ok} canciones disponibles sin conexión.`,
+    );
+  }
+
+  async removePlaylistOffline(): Promise<void> {
+    this.playlistMenu.set(false);
+    await this.offline.remove(this.playlistEntries().map((entry) => entry.audioId));
+    this.offlineNotice.set('Descargas de esta lista quitadas del dispositivo.');
+  }
+
+  async clearOffline(): Promise<void> {
+    await this.offline.clear();
+    this.offlineNotice.set('Descargas borradas de este dispositivo. Tu biblioteca no cambia.');
+  }
+
+  toggleHome(): void {
+    const hidden = !this.homeHidden();
+    this.homeHidden.set(hidden);
+    saveHomeHidden(hidden);
+  }
+
+  playShelf(tracks: Track[], track: Track): void {
+    this.player.playTracks(tracks, track.id, this.playOrigin());
+  }
 
   playlistCoverUrl(playlist: { coverAudioId?: number | null }, size: number): string | null {
     const id = playlist.coverAudioId;
@@ -302,6 +371,13 @@ export class AudioPlayer implements OnInit {
   });
 
   constructor() {
+    // Remember what was played on this device for the «Inicio» shelves.
+    effect(() => {
+      const id = this.player.current()?.id;
+      if (id != null) {
+        untracked(() => this.playHistory.set(addPlayHistory(this.playHistory(), id)));
+      }
+    });
     // A heart in the player changes "Me gusta": refresh the playlist counts.
     effect(() => {
       if (this.likes.version() > 0) {
@@ -554,6 +630,7 @@ export class AudioPlayer implements OnInit {
   }
 
   openPlaylist(id: number): void {
+    this.offlineNotice.set('');
     this.playlistService
       .get(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
