@@ -339,4 +339,23 @@ describe('PlayerService', () => {
     service.setVolume(7);
     expect(service.volume()).toBe(1);
   });
+
+  it('levels a loud track through audio.volume and follows the settings live', () => {
+    localStorage.removeItem('audio-streaming.loudness');
+    localStorage.removeItem('audio-streaming.volume');
+    const service = TestBed.inject(PlayerService);
+    const audio = fakeAudio() as unknown as HTMLAudioElement & { volume: number };
+    service.bind(audio);
+    service.playTracks([{ ...tracks[0], loudnessLufs: -10 }], 1);
+    TestBed.tick();
+    expect(service.trackGainDb()).toBe(-6);
+    expect(audio.volume).toBeCloseTo(0.501, 2);
+    service.setLoudness({ targetLufs: -12 });
+    TestBed.tick();
+    expect(audio.volume).toBeCloseTo(0.794, 2);
+    service.setLoudness({ enabled: false });
+    TestBed.tick();
+    expect(audio.volume).toBe(1);
+    localStorage.removeItem('audio-streaming.loudness');
+  });
 });

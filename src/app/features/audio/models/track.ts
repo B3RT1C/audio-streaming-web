@@ -24,6 +24,9 @@ export interface Track {
   tags: string[];
   /** Typed tags when the API sends them. Plain names stay free tags. */
   tagItems?: AssignedTag[];
+  /** Integrated loudness (LUFS) measured by the backend; null until analysed. */
+  loudnessLufs?: number | null;
+  truePeakDb?: number | null;
 }
 
 /**
@@ -95,6 +98,8 @@ export function normalizeTrack(raw: unknown): Track | null {
     trackNumber: asNumber(raw['trackNumber']),
     tags: assignedNames(tagItems),
     tagItems,
+    loudnessLufs: asNumber(raw['loudnessLufs']),
+    truePeakDb: asNumber(raw['truePeakDb']),
   };
 }
 

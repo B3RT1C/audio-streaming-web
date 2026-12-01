@@ -4,7 +4,7 @@
   (dragleave)="onDragLeave($event)"
   (drop)="onDrop($event)"
 >
-  <aside class="sidebar">
+  <aside class="sidebar" (click)="onNavClick($event)">
     <p class="brand">Música</p>
     <nav class="side-nav" aria-label="Secciones">
       <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm5 0h3v14H9zm5.3.6 2.9-.8 3.6 13.5-2.9.8z"/></svg><span>Biblioteca</span></button>
@@ -15,6 +15,7 @@
     <nav class="side-nav side-nav-secondary" aria-label="Más">
       <button type="button" [class.active]="section() === 'stats'" (click)="showSection('stats')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9h3v10H4zm6.5 0V5h3v14h-3zM17 19v-7h3v7h-3z"/></svg><span>Estadísticas</span></button>
       <button type="button" [class.active]="section() === 'tags'" (click)="showSection('tags')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a1.5 1.5 0 0 1-2.1 0L3 14.3V4.5A1.5 1.5 0 0 1 4.5 3h9.8l6.3 6.3a1.5 1.5 0 0 1 0 2.1zM7.2 8.2a1.3 1.3 0 1 0-1.3-1.3 1.3 1.3 0 0 0 1.3 1.3z"/></svg><span>Etiquetas</span></button>
+      <button type="button" [class.active]="section() === 'more'" (click)="showSection('more')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span>Ajustes</span></button>
     </nav>
     <p class="side-heading">Tus playlists</p>
     <div class="side-lists">
@@ -361,6 +362,31 @@
             <span class="more-copy"><span class="more-title">Subir música</span><span class="more-sub">Archivos de audio desde este dispositivo</span></span>
           </button>
         </div>
+        <section class="settings-box" aria-labelledby="sound-title">
+          <h2 id="sound-title" class="group-title">Ajustes de sonido</h2>
+          <label class="setting-row">
+            <span class="setting-copy"><span class="setting-title">Igualar volumen</span><span class="setting-sub">Baja las canciones que suenan más fuerte para que todas se oigan parecido. No cambia los archivos.</span></span>
+            <input type="checkbox" role="switch" [checked]="player.loudness().enabled" (change)="onLoudnessToggle($event)">
+          </label>
+          <label class="setting-slider" [class.off]="!player.loudness().enabled">
+            <span class="setting-title">Nivel de referencia: {{ player.loudness().targetLufs }} LUFS</span>
+            <input type="range" min="-20" max="-10" step="1" [value]="player.loudness().targetLufs" [disabled]="!player.loudness().enabled" aria-label="Nivel de referencia en LUFS" (input)="onLoudnessTarget($event)">
+            <span class="setting-scale"><span>Más igualado</span><span>Más fuerte</span></span>
+          </label>
+          <label class="setting-slider" [class.off]="!player.loudness().enabled">
+            <span class="setting-title">Ganancia extra: {{ player.loudness().preampDb > 0 ? '+' : '' }}{{ player.loudness().preampDb }} dB</span>
+            <input type="range" min="-6" max="6" step="1" [value]="player.loudness().preampDb" [disabled]="!player.loudness().enabled" aria-label="Ganancia extra en decibelios" (input)="onLoudnessPreamp($event)">
+            <span class="setting-scale"><span>−6 dB</span><span>+6 dB</span></span>
+          </label>
+          <p class="hint">
+            Medidas {{ loudnessMeasured() }} de {{ catalog().length }} canciones (el servidor las va analizando poco a poco; las que faltan suenan tal cual).
+            @if (player.current() && player.loudness().enabled) {
+              Ahora: {{ gainLabel() }}.
+            }
+            La app solo puede bajar el volumen, nunca subirlo, así que nunca satura. En iPhone el navegador no deja cambiar el volumen desde la web.
+          </p>
+          <button type="button" class="btn btn-ghost" (click)="resetLoudness()">Restablecer</button>
+        </section>
         <section class="offline-box" aria-labelledby="offline-title">
           <h2 id="offline-title" class="group-title">Sin conexión</h2>
           @if (offline.supported) {
@@ -512,7 +538,7 @@
     }
   </div>
 
-  <nav class="tabbar" aria-label="Navegación">
+  <nav class="tabbar" aria-label="Navegación" (click)="onNavClick($event)">
     <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm5 0h3v14H9zm5.3.6 2.9-.8 3.6 13.5-2.9.8z"/></svg>
       Biblioteca

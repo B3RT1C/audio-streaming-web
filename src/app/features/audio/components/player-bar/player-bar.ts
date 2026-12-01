@@ -16,7 +16,7 @@ export class PlayerBar implements AfterViewInit {
   readonly likes = inject(LikesService);
   readonly liked = computed(() => this.likes.isLiked(this.player.current()?.id));
   readonly likeError = signal('');
-  readonly expanded = signal(false);
+  readonly expanded = this.player.fullView;
   private readonly resolver = inject(PlaybackResolver);
   /** Track ids whose cover failed to load (no embedded picture). */
   private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
