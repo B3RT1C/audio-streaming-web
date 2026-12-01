@@ -24,13 +24,14 @@
         [attr.data-index]="row.index"
         [class.playing]="row.entry.audioId === selectedId()"
         [class.missing]="!row.entry.track"
+        [class.archived]="!!row.entry.track?.archived"
         [class.drag-over]="dragOver() === row.index"
         [class.vrow]="virtual()"
         [style.transform]="virtual() ? 'translateY(' + row.top + 'px)' : null"
         [style.height.px]="virtual() ? row.height : null"
       >
         <div class="topline">
-          @if (mode() === 'playlist') {
+          @if (mode() === 'playlist' && reordering()) {
             <button
               type="button"
               class="grip"
@@ -100,6 +101,7 @@
         <button type="button" role="menuitem" (click)="requestQueue(entry.track)">Añadir a la cola</button>
         <button type="button" role="menuitem" [disabled]="!likes.ready() || likes.busy()" (click)="requestLike(entry.track)">{{ likes.isLiked(entry.audioId) ? 'Quitar de Me gusta' : 'Añadir a Me gusta' }}</button>
         <button type="button" role="menuitem" (click)="requestEdit(entry.track)">Editar</button>
+        <button type="button" role="menuitem" (click)="requestArchive(entry.track)">{{ entry.track.archived ? 'Quitar del archivo' : 'Archivar' }}</button>
       }
       @if (entry.track && mode() === 'library') {
         <button type="button" role="menuitem" [attr.aria-label]="'Añadir ' + titleOf(entry.track) + ' a una lista'" (click)="requestAdd(entry.track)">

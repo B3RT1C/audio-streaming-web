@@ -92,4 +92,20 @@ describe('AudioList', () => {
     expect(confirmSpy).toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
+
+  it('marks an archived song as dimmed and offers to restore it', () => {
+    fixture.componentRef.setInput('entries', [{ audioId: track.id, track: { ...track, archived: true } }]);
+    fixture.detectChanges();
+    const row = fixture.nativeElement.querySelector('.tracks li') as HTMLElement;
+    expect(row.classList.contains('archived')).toBe(true);
+    (fixture.nativeElement.querySelector('button[aria-label="Más opciones"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const archived: Track[] = [];
+    fixture.componentInstance.archive.subscribe((item) => archived.push(item));
+    const button = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.includes('Quitar del archivo'),
+    ) as HTMLButtonElement;
+    button.click();
+    expect(archived.map((item) => item.id)).toEqual([track.id]);
+  });
 });

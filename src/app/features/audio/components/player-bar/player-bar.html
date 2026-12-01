@@ -32,7 +32,7 @@
   </span>
 </button>
 
-<div class="desk" aria-label="Reproductor">
+<div class="desk" aria-label="Reproductor" (click)="onDeskClick($event)">
   <div class="desk-left">
   <button type="button" class="desk-id" (click)="open()">
     <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (thumbUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
@@ -128,9 +128,6 @@
           <span class="sleep-badge">{{ badge }}</span>
         }
       </button>
-      <button type="button" class="icon" aria-label="Detener" [disabled]="!player.current()" (click)="player.stop()">
-        <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>
-      </button>
       </div>
     </header>
     <div class="full-main">
@@ -170,6 +167,9 @@
       <button type="button" class="icon" aria-label="Anterior" (click)="player.previous()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
       </button>
+      <button type="button" class="icon" aria-label="Detener" [disabled]="!player.current()" (click)="player.stop()">
+        <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>
+      </button>
       <button type="button" class="play-xl" [attr.aria-label]="player.playing() ? 'Pausar' : 'Reproducir'" (click)="player.toggle()">
         @if (player.playing()) {
           <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>
@@ -185,12 +185,14 @@
       </button>
     </div>
     @if (player.volumeSupported()) {
-      <div class="full-volume">
-        <button type="button" class="icon mute" [attr.aria-pressed]="player.muted()" [attr.aria-label]="player.muted() ? 'Activar sonido' : 'Silenciar'" (click)="player.toggleMute()">
+      <div class="full-volume" [class.open]="volumeOpen()">
+        <button type="button" class="icon mute" [attr.aria-expanded]="volumeOpen()" [attr.aria-pressed]="player.muted()" [attr.aria-label]="volumeButtonLabel()" (click)="onVolumeButton($event)">
           <ng-container *ngTemplateOutlet="speaker"></ng-container>
         </button>
-        <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" [style.--fill]="volumePercent() + '%'" (input)="onVolume($event)">
-        <span class="volume-value" aria-hidden="true">{{ volumePercent() }}%</span>
+        @if (volumeOpen()) {
+          <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" [style.--fill]="volumePercent() + '%'" (input)="onVolume($event)">
+          <span class="volume-value" aria-hidden="true">{{ volumePercent() }}%</span>
+        }
       </div>
     }
     @if (player.error()) {

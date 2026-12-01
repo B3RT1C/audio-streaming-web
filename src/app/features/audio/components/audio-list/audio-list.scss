@@ -25,6 +25,22 @@
   &.drag-over {
     background: var(--surface-hover);
   }
+
+  &.archived {
+    .track-main,
+    .chips {
+      opacity: 0.42;
+    }
+
+    .art {
+      filter: grayscale(1);
+    }
+
+    .title {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+  }
 }
 
 .tracks.virtual {
@@ -190,6 +206,7 @@ li:has(.grip) .chips {
 .grip {
   touch-action: none;
   cursor: grab;
+  align-content: center;
   gap: 3px;
   padding: 0;
 
