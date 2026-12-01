@@ -119,3 +119,35 @@ export function normalizeStatsTimeline(raw: unknown): StatsBucket[] | null {
 function dateOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
 }
+
+export interface StatsRecent {
+  id: number;
+  name: string;
+  secondaryName?: string;
+  lastPlayedAt: string;
+}
+
+export function normalizeStatsRecent(raw: unknown): StatsRecent[] | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const out: StatsRecent[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = asNumber(item['id']);
+    const name = item['name'];
+    const lastPlayedAt = item['lastPlayedAt'];
+    if (id == null || !Number.isInteger(id) || typeof name !== 'string' || typeof lastPlayedAt !== 'string') {
+      continue;
+    }
+    const row: StatsRecent = { id, name, lastPlayedAt };
+    const secondary = item['secondaryName'];
+    if (typeof secondary === 'string' && secondary !== '') {
+      row.secondaryName = secondary;
+    }
+    out.push(row);
+  }
+  return out;
+}

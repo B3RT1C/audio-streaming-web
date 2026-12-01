@@ -151,7 +151,7 @@
               }
             </span>
             <span class="stat">
-              <span>{{ count(row.plays) }}</span>
+              <span>{{ count(row.plays) }} {{ row.plays === 1 ? 'escucha' : 'escuchas' }}</span>
               <span>{{ listened(row.listenedSeconds) }}</span>
             </span>
           </button>

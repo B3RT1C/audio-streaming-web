@@ -1,6 +1,14 @@
 import { Track } from '../models/track';
 import { Playlist } from '../models/playlist';
-import { addPlayHistory, mostPlayedTracks, recentlyAdded, recentTracks, topPlaylists } from './home-shelves';
+import {
+  addPlayHistory,
+  mergedMostPlayed,
+  mergedRecentTracks,
+  mostPlayedTracks,
+  recentlyAdded,
+  recentTracks,
+  topPlaylists,
+} from './home-shelves';
 
 const track = (id: number) => ({ id, title: `T${id}` }) as unknown as Track;
 
@@ -41,5 +49,19 @@ describe('offline helpers', () => {
 
   it('is off outside a secure context', () => {
     expect(typeof offlineSupported()).toBe('boolean');
+  });
+
+  it('uses server history for recent tracks, this session first, local history as fallback', () => {
+    const byId = new Map([1, 2, 3, 4, 5].map((id) => [id, track(id)]));
+    expect(mergedRecentTracks([5], [2, 9, 5, 3], [1, 4], byId).map((t) => t.id)).toEqual([5, 2, 3]);
+    expect(mergedRecentTracks([], null, [1, 4, 1], byId).map((t) => t.id)).toEqual([1, 4]);
+    expect(mergedRecentTracks([5], [], [1], byId).map((t) => t.id)).toEqual([1]);
+  });
+
+  it('uses server rankings for most played when there are at least three known tracks', () => {
+    const byId = new Map([1, 2, 3, 4].map((id) => [id, track(id)]));
+    expect(mergedMostPlayed([4, 99, 2, 3], [1, 1], byId).map((t) => t.id)).toEqual([4, 2, 3]);
+    expect(mergedMostPlayed([4], [1, 2, 1], byId).map((t) => t.id)).toEqual([1]);
+    expect(mergedMostPlayed(null, [3, 3], byId).map((t) => t.id)).toEqual([3]);
   });
 });
