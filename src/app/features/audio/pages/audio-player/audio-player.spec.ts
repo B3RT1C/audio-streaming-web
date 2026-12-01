@@ -43,6 +43,8 @@ describe('AudioPlayer', () => {
       },
     ]);
     fixture.detectChanges();
+    // «Inicio» asks the server for recent / most played tracks; no history in these tests.
+    http.match((request) => request.url.includes('/stats/')).forEach((request) => request.flush([]));
   });
 
   afterEach(() => http.verify());
@@ -273,6 +275,37 @@ describe('AudioPlayer', () => {
     const button = fixture.nativeElement.querySelector('.sidebar .side-nav button') as HTMLButtonElement;
     button.click();
     expect(player.fullView()).toBe(false);
+  });
+
+  it('fills «Escuchado hace poco» and «Lo que más escuchas» from server stats', () => {
+    const player = fixture.componentInstance;
+    player.refreshServerShelves(true);
+    http.expectOne((request) => request.url.endsWith('/stats/recent')).flush([
+      { id: 4, name: 'Noche', secondaryName: 'Luna', lastPlayedAt: '2026-11-30T20:00:00Z' },
+      { id: 99, name: 'Borrada', lastPlayedAt: '2026-11-29T20:00:00Z' },
+    ]);
+    http.expectOne((request) => request.url.endsWith('/stats/top') && request.params.get('kind') === 'audio').flush([
+      { id: 4, name: 'Noche', plays: 5, listenedSeconds: 400 },
+    ]);
+    fixture.detectChanges();
+    expect(player.homeRecent().map((track) => track.id)).toEqual([4]);
+    expect(fixture.nativeElement.textContent).toContain('Escuchado hace poco');
+    // A single server track is not enough for «Lo que más escuchas»: local history is used (empty here).
+    expect(player.homeMostPlayed().length).toBe(0);
+  });
+
+  it('plays a song chosen in the stats ranking', () => {
+    const player = fixture.componentInstance;
+    player.openStatsAudio({
+      row: { id: 4, name: 'Noche', plays: 3, listenedSeconds: 200 },
+      rows: [
+        { id: 4, name: 'Noche', plays: 3, listenedSeconds: 200 },
+        { id: 99, name: 'Borrada', plays: 2, listenedSeconds: 100 },
+      ],
+    });
+    expect(player.player.current()?.id).toBe(4);
+    expect(player.player.queue().map((track) => track.id)).toEqual([4]);
+    http.match(() => true).forEach((request) => request.flush(null));
   });
 
   it('lists artists with their counts and opens tag editing', () => {

@@ -54,6 +54,38 @@ export function mostPlayedTracks(history: number[], byId: Map<number, Track>, li
     .map((id) => byId.get(id) as Track);
 }
 
+/**
+ * «Escuchado hace poco» with the server history: what this device played since the app opened goes
+ * first (it may not be counted yet), then the server list (all devices). Without server data, the
+ * local history is used as before.
+ */
+export function mergedRecentTracks(
+  sessionIds: number[],
+  serverIds: number[] | null,
+  localHistory: number[],
+  byId: Map<number, Track>,
+  limit = 12,
+): Track[] {
+  if (!serverIds || serverIds.length === 0) {
+    return recentTracks(localHistory, byId, limit);
+  }
+  return recentTracks([...sessionIds, ...serverIds], byId, limit);
+}
+
+/**
+ * «Lo que más escuchas» from server rankings (ids already ordered by counted plays). Falls back to the
+ * local history when the server has nothing usable yet.
+ */
+export function mergedMostPlayed(
+  serverIds: number[] | null,
+  localHistory: number[],
+  byId: Map<number, Track>,
+  limit = 12,
+): Track[] {
+  const fromServer = (serverIds ?? []).filter((id) => byId.has(id)).slice(0, limit).map((id) => byId.get(id) as Track);
+  return fromServer.length >= 3 ? fromServer : mostPlayedTracks(localHistory, byId, limit);
+}
+
 export function recentlyAdded(tracks: Track[], limit = 12): Track[] {
   return [...tracks].sort((a, b) => b.id - a.id).slice(0, limit);
 }

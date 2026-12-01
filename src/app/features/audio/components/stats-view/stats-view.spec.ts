@@ -54,13 +54,16 @@ describe('StatsView', () => {
   });
 
   it('opens the chosen song and shows an error when the summary fails', () => {
-    const chosen: { row: StatsRank | null } = { row: null };
-    fixture.componentInstance.openAudio.subscribe((row) => {
-      chosen.row = row;
+    const chosen: { row: StatsRank | null; rows: StatsRank[] } = { row: null, rows: [] };
+    fixture.componentInstance.openAudio.subscribe((event) => {
+      chosen.row = event.row;
+      chosen.rows = event.rows;
     });
     flushOk();
     (fixture.nativeElement.querySelector('.rank') as HTMLButtonElement).click();
     expect(chosen.row?.name).toBe('  Canción   larga  ');
+    expect(chosen.rows.length).toBeGreaterThan(0);
+    expect(chosen.rows[0]).toBe(chosen.row as StatsRank);
 
     fixture.componentInstance.selectPreset('today');
     http.expectOne((request) => request.url.endsWith('/stats/summary')).flush('no', { status: 500, statusText: 'Error' });
