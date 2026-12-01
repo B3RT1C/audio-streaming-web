@@ -99,6 +99,23 @@ describe('PlayerService', () => {
     }
   });
 
+  it('remembers where the queue came from until the queue is replaced or cleared', () => {
+    const service = TestBed.inject(PlayerService);
+    service.bind(fakeAudio() as unknown as HTMLAudioElement);
+    const chill = { kind: 'playlist' as const, id: 7, name: 'Chill' };
+    service.playTracks(tracks, 1, undefined, chill);
+    expect(service.queueSource()).toEqual(chill);
+    service.addToQueue({ ...tracks[0], id: 9 });
+    service.playNext({ ...tracks[0], id: 8 });
+    expect(service.queueSource()).toEqual(chill);
+    service.clearUpcoming();
+    expect(service.queueSource()).toBeNull();
+    service.playShuffled(tracks, 3, undefined, { kind: 'artist', name: 'Ana' });
+    expect(service.queueSource()?.name).toBe('Ana');
+    service.playTracks(tracks, 2);
+    expect(service.queueSource()).toBeNull();
+  });
+
   it('plays a track next or adds it to the end of the queue', () => {
     const service = TestBed.inject(PlayerService);
     const audio = fakeAudio();
