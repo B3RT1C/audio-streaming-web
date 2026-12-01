@@ -16,6 +16,7 @@ import { Artist, FilterSuggestion, TagSummary, TagType } from '../../models/cata
 import { createUploadDraft, UploadDraft } from '../../models/upload-draft';
 import { Playlist, PlaylistItem } from '../../models/playlist';
 import { Track, TrackEdit, TrackRow, trackTitle } from '../../models/track';
+import { DEFAULT_LOUDNESS } from '../../utils/loudness';
 import { formatBytes, OfflineService } from '../../services/offline.service';
 import {
   addPlayHistory,
@@ -153,6 +154,37 @@ export class AudioPlayer implements OnInit {
   async clearOffline(): Promise<void> {
     await this.offline.clear();
     this.offlineNotice.set('Descargas borradas de este dispositivo. Tu biblioteca no cambia.');
+  }
+
+  /** Any button in the sidebar or tab bar navigates: close «Reproduciendo» so the target is visible. */
+  onNavClick(event: Event): void {
+    const target = event.target as Element | null;
+    if (target?.closest?.('button, a') && !target.closest('form')) {
+      this.player.fullView.set(false);
+    }
+  }
+
+  readonly loudnessMeasured = computed(() => this.catalog().filter((track) => track.loudnessLufs != null).length);
+
+  onLoudnessToggle(event: Event): void {
+    this.player.setLoudness({ enabled: (event.target as HTMLInputElement).checked });
+  }
+
+  onLoudnessTarget(event: Event): void {
+    this.player.setLoudness({ targetLufs: Number((event.target as HTMLInputElement).value) });
+  }
+
+  onLoudnessPreamp(event: Event): void {
+    this.player.setLoudness({ preampDb: Number((event.target as HTMLInputElement).value) });
+  }
+
+  gainLabel(): string {
+    const db = this.player.trackGainDb();
+    return db === 0 ? 'sin ajuste' : `${db.toFixed(1).replace('.', ',')} dB`;
+  }
+
+  resetLoudness(): void {
+    this.player.setLoudness({ ...DEFAULT_LOUDNESS });
   }
 
   toggleHome(): void {

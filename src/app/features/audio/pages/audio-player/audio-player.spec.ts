@@ -267,6 +267,14 @@ describe('AudioPlayer', () => {
     searched.flush([]);
   });
 
+  it('closes «Reproduciendo» when a sidebar entry is clicked', () => {
+    const player = fixture.componentInstance.player;
+    player.fullView.set(true);
+    const button = fixture.nativeElement.querySelector('.sidebar .side-nav button') as HTMLButtonElement;
+    button.click();
+    expect(player.fullView()).toBe(false);
+  });
+
   it('lists artists with their counts and opens tag editing', () => {
     fixture.componentInstance.showSection('artists');
     http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/artists')).flush([

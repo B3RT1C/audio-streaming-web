@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4 — 2026-12-01
+
+- Con «Reproduciendo» abierto, pulsar cualquier entrada de la barra lateral (o de la barra inferior en el móvil), por ejemplo una playlist, cierra «Reproduciendo» y muestra lo pulsado, igual que la flecha.
+- «Igualar volumen» (activado por defecto): con el volumen medido por el backend 0.5.6, las canciones que suenan más fuerte se bajan al nivel de referencia. Solo baja, nunca sube, así que no satura; las que aún no están medidas suenan tal cual. No modifica los archivos.
+- Ajustes de sonido en «Más» (y «Ajustes» en la barra lateral del escritorio): interruptor, nivel de referencia (−20 a −10 LUFS, por defecto −16), ganancia extra (−6 a +6 dB), «Restablecer», cuántas canciones están medidas y el ajuste de la canción actual. Se guarda en cada dispositivo y se aplica al momento.
+
 ## 0.6.3 — 2026-12-01
 
 - Estadísticas: con la pantalla bloqueada o la pestaña en segundo plano el navegador manda la posición cada varios segundos, y esos saltos se tomaban por «adelantar» y no sumaban. Ahora cuenta el avance que el tiempo real explica; un salto más rápido que el reloj sigue sin contar.
