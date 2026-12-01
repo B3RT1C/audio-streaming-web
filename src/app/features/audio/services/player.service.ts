@@ -1,3 +1,11 @@
+import {
+  dbToGain,
+  LoudnessSettings,
+  normalizeLoudnessSettings,
+  readLoudnessSettings,
+  saveLoudnessSettings,
+  trackGainDb,
+} from '../utils/loudness';
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
 import {
@@ -70,6 +78,9 @@ export class PlayerService {
   readonly shuffle = computed(() => this.cursorState().shuffle);
   readonly repeat = computed(() => this.cursorState().repeat);
   readonly currentIndex = computed(() => this.cursorState().index);
+  /** «Reproduciendo» (full player) is open. Navigation elsewhere closes it. */
+  readonly fullView = signal(false);
+
   readonly current = computed(() => {
     const tracks = this.queue();
     const index = this.cursorState().index;
@@ -133,12 +144,30 @@ export class PlayerService {
 
   /** 0..1, remembered in this browser. Phones usually ignore it (hardware volume). */
   readonly volume = signal(readVolume());
+  /** «Igualar volumen» settings, per device. */
+  readonly loudness = signal<LoudnessSettings>(readLoudnessSettings());
+  /** Level change applied to the current track, in dB (0 or negative). */
+  readonly trackGainDb = computed(() => trackGainDb(this.current(), this.loudness()));
+  /** What `audio.volume` gets: the user's volume times the levelling gain. */
+  readonly effectiveVolume = computed(() => Math.min(1, Math.max(0, this.volume() * dbToGain(this.trackGainDb()))));
+  private readonly applyVolume = effect(() => {
+    const value = this.effectiveVolume();
+    if (this.audio) {
+      this.audio.volume = value;
+    }
+  });
+
+  setLoudness(patch: Partial<LoudnessSettings>): void {
+    const next = normalizeLoudnessSettings({ ...this.loudness(), ...patch });
+    this.loudness.set(next);
+    saveLoudnessSettings(next);
+  }
 
   setVolume(value: number): void {
     const next = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 1));
     this.volume.set(next);
     if (this.audio) {
-      this.audio.volume = next;
+      this.audio.volume = this.effectiveVolume();
     }
     try {
       localStorage.setItem(VOLUME_STORAGE_KEY, String(next));
@@ -152,7 +181,7 @@ export class PlayerService {
       return;
     }
     this.audio = audio;
-    audio.volume = this.volume();
+    audio.volume = this.effectiveVolume();
     audio.addEventListener('timeupdate', () => {
       const position = audio.currentTime || 0;
       this.currentTime.set(position);
