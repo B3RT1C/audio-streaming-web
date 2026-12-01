@@ -1051,3 +1051,66 @@
     line-height: 1.45;
   }
 }
+
+.settings-box {
+  margin-top: 1.4rem;
+  max-width: 640px;
+
+  .hint {
+    margin: 0.6rem 0 0.8rem;
+    line-height: 1.45;
+  }
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 52px;
+
+  input[type='checkbox'] {
+    flex: none;
+    width: 44px;
+    height: 26px;
+    accent-color: var(--accent, #1ed760);
+  }
+}
+
+.setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.setting-title {
+  font-weight: 700;
+}
+
+.setting-sub,
+.setting-scale {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.setting-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.9rem;
+
+  input[type='range'] {
+    width: 100%;
+    min-height: 32px;
+    accent-color: var(--accent, #1ed760);
+  }
+
+  &.off {
+    opacity: 0.5;
+  }
+}
+
+.setting-scale {
+  display: flex;
+  justify-content: space-between;
+}
