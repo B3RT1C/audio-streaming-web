@@ -56,6 +56,7 @@ import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
+import { QueueSource } from '../../utils/queue-source';
 import {
   emptyLibraryFilters,
   emptyNameTagFilters,
@@ -203,8 +204,8 @@ export class AudioPlayer implements OnInit {
     saveHomeHidden(hidden);
   }
 
-  playShelf(tracks: Track[], track: Track): void {
-    this.player.playTracks(tracks, track.id, this.playOrigin());
+  playShelf(tracks: Track[], track: Track, shelf = 'Inicio'): void {
+    this.player.playTracks(tracks, track.id, this.playOrigin(), { kind: 'home', name: shelf });
   }
 
   playlistCoverUrl(playlist: { coverAudioId?: number | null }, size: number): string | null {
@@ -826,7 +827,7 @@ export class AudioPlayer implements OnInit {
       this.player.toggle();
       return;
     }
-    this.player.playTracks(tracks, track.id, this.playOrigin());
+    this.player.playTracks(tracks, track.id, this.playOrigin(), this.queueSourceHere());
   }
 
   playActivePlaylist(): void {
@@ -839,7 +840,11 @@ export class AudioPlayer implements OnInit {
       return;
     }
     this.actionError.set('');
-    this.player.playTracks(tracks, tracks[0].id, { source: 'playlist', playlistId: playlist.id });
+    this.player.playTracks(tracks, tracks[0].id, { source: 'playlist', playlistId: playlist.id }, {
+      kind: 'playlist',
+      id: playlist.id,
+      name: playlist.name,
+    });
   }
 
   /** Plays the chosen song from the ranking with the rest of the ranking queued; unknown ids fall back to a library filter. */
@@ -848,7 +853,7 @@ export class AudioPlayer implements OnInit {
     const row = event.row;
     if (byId.has(row.id)) {
       const tracks = event.rows.map((item) => byId.get(item.id)).filter((track): track is Track => !!track);
-      this.player.playTracks(tracks, row.id, this.playOrigin());
+      this.player.playTracks(tracks, row.id, this.playOrigin(), { kind: 'ranking', name: 'Canciones más escuchadas' });
       return;
     }
     const track = this.catalog().find((item) => item.id === row.id);
@@ -1222,7 +1227,72 @@ export class AudioPlayer implements OnInit {
     this.actionError.set('');
     const playlistId = this.activePlaylist()?.id;
     const origin: PlayOrigin = playlistId != null ? { source: 'shuffle', playlistId } : { source: 'shuffle' };
-    this.player.playShuffled(tracks, randomSeed(), origin);
+    this.player.playShuffled(tracks, randomSeed(), origin, this.queueSourceHere());
+  }
+
+  /** The view the user is looking at, as a queue source («Reproduciendo desde …»). */
+  queueSourceHere(): QueueSource {
+    const playlist = this.activePlaylist();
+    if (playlist) {
+      return { kind: 'playlist', id: playlist.id, name: playlist.name };
+    }
+    if (this.section() === 'search') {
+      const query = this.searchText().trim();
+      return { kind: 'search', name: query || 'Búsqueda', ...(query ? { query } : {}) };
+    }
+    const filters = this.libraryFilters();
+    const artist = filters.artist.trim();
+    const tokens = filters.tokens ?? [];
+    const others = filters.q.trim() || filters.title.trim() || filters.tags.length || filters.artistTags.length || filters.playlistTags.length || tokens.length;
+    if (artist && !others) {
+      return { kind: 'artist', name: artist };
+    }
+    if (artist || others) {
+      const parts = [
+        artist,
+        filters.title.trim(),
+        filters.q.trim(),
+        ...tokens.map((token) => token.value),
+        ...filters.tags,
+        ...filters.artistTags,
+        ...filters.playlistTags,
+      ].filter((part) => part !== '');
+      return { kind: 'filter', name: parts.join(' · ') || 'Biblioteca filtrada', filters: { ...filters, tokens: [...tokens] } };
+    }
+    return { kind: 'library', name: 'Biblioteca' };
+  }
+
+  /** «Reproduciendo desde …» was tapped: show that view and close the full player. */
+  openQueueSource(source: QueueSource): void {
+    this.player.fullView.set(false);
+    switch (source.kind) {
+      case 'playlist':
+        if (source.id != null) {
+          this.openPlaylist(source.id);
+        }
+        return;
+      case 'artist':
+        this.searchArtist(source.name);
+        return;
+      case 'search':
+        this.showSection('search');
+        this.searchText.set(source.query ?? '');
+        return;
+      case 'ranking':
+        this.showSection('stats');
+        return;
+      case 'filter':
+        this.activePlaylist.set(null);
+        this.section.set('home');
+        this.onLibraryFilters(source.filters ?? emptyLibraryFilters());
+        return;
+      default:
+        this.activePlaylist.set(null);
+        this.section.set('home');
+        if (source.kind === 'library' && libraryFiltersActive(this.libraryFilters())) {
+          this.onLibraryFilters(emptyLibraryFilters());
+        }
+    }
   }
 
   private playOrigin(): PlayOrigin {

@@ -467,7 +467,7 @@
               <h2 class="group-title">Escuchado hace poco</h2>
               <div class="hit-row">
                 @for (track of homeRecent(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeRecent(), track)">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -479,7 +479,7 @@
               <h2 class="group-title">Lo que más escuchas</h2>
               <div class="hit-row">
                 @for (track of homeMostPlayed(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeMostPlayed(), track)">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -491,7 +491,7 @@
               <h2 class="group-title">Añadido recientemente</h2>
               <div class="hit-row">
                 @for (track of homeAdded(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeAdded(), track)">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -562,7 +562,7 @@
   </nav>
 </div>
 
-<app-player-bar></app-player-bar>
+<app-player-bar (openSource)="openQueueSource($event)"></app-player-bar>
 
 <input
   #fileInput

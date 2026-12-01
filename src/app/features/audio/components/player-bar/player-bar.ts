@@ -1,10 +1,11 @@
-import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
 import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { LikesService } from '../../services/likes.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
+import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/queue-source';
 
 @Component({
   selector: 'app-player-bar',
@@ -17,6 +18,10 @@ export class PlayerBar implements AfterViewInit {
   readonly liked = computed(() => this.likes.isLiked(this.player.current()?.id));
   readonly likeError = signal('');
   readonly expanded = this.player.fullView;
+  /** «Reproduciendo desde …» tapped: the page opens that view (and closes the full player). */
+  readonly openSource = output<QueueSource>();
+  readonly sourceLabel = queueSourceLabel;
+  readonly sourceShort = queueSourceShort;
   private readonly resolver = inject(PlaybackResolver);
   /** Track ids whose cover failed to load (no embedded picture). */
   private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
@@ -113,6 +118,11 @@ export class PlayerBar implements AfterViewInit {
 
   close(): void {
     this.expanded.set(false);
+  }
+
+  goToSource(source: QueueSource): void {
+    this.close();
+    this.openSource.emit(source);
   }
 
   /** Re-read every 20 s so the remaining minutes stay roughly current while the sheet is open. */
