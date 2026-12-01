@@ -27,6 +27,11 @@ describe('PlayerBar', () => {
   it('has a volume slider and mute button in the full player, in sync with the bar', () => {
     const { fixture, player } = setup(true);
     const root = fixture.nativeElement as HTMLElement;
+    const button = root.querySelector('.full-volume .mute') as HTMLButtonElement;
+    expect(root.querySelector('.full-volume input[type="range"]')).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('Volumen');
+    button.click();
+    fixture.detectChanges();
     const slider = root.querySelector('.full-volume input[type="range"]') as HTMLInputElement;
     expect(slider).not.toBeNull();
     expect(root.querySelector('.full-volume .volume-value')?.textContent).toContain('50%');
@@ -35,12 +40,37 @@ describe('PlayerBar', () => {
     fixture.detectChanges();
     expect(player.volume()).toBe(0.2);
     expect((root.querySelector('.desk .volume input') as HTMLInputElement).value).toBe('0.2');
-    (root.querySelector('.full-volume .mute') as HTMLButtonElement).click();
+    button.click();
     fixture.detectChanges();
     expect(player.volume()).toBe(0);
-    expect(root.querySelector('.full-volume .mute')?.getAttribute('aria-label')).toBe('Activar sonido');
+    expect(button.getAttribute('aria-label')).toBe('Activar sonido');
     (root.querySelector('.desk .volume .mute') as HTMLButtonElement).click();
     expect(player.volume()).toBe(0.2);
+  });
+
+  it('opens the full player from empty space on the desk, including when nothing is playing', () => {
+    const { fixture, player } = setup(true);
+    player.fullView.set(false);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    (root.querySelector('.desk') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(player.fullView()).toBe(true);
+
+    player.fullView.set(false);
+    fixture.detectChanges();
+    (root.querySelector('.desk .play-lg') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(player.fullView()).toBe(false);
+
+    player.playTracks([]);
+    player.fullView.set(false);
+    fixture.detectChanges();
+    expect(player.current()).toBeNull();
+    (root.querySelector('.desk') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(player.fullView()).toBe(true);
+    expect(root.querySelector('.full')).not.toBeNull();
   });
 
   it('hides the full-player volume where the platform cannot change it', () => {
