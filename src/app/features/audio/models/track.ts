@@ -27,6 +27,8 @@ export interface Track {
   /** Integrated loudness (LUFS) measured by the backend; null until analysed. */
   loudnessLufs?: number | null;
   truePeakDb?: number | null;
+  /** Kept in the library, shown dimmed, and left out of shuffle while under review. */
+  archived?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export interface TrackMetadataPatch {
   artist?: string;
   album?: string;
   trackNumber?: number | null;
+  archived?: boolean;
 }
 
 export interface TrackEdit {
@@ -100,7 +103,13 @@ export function normalizeTrack(raw: unknown): Track | null {
     tagItems,
     loudnessLufs: asNumber(raw['loudnessLufs']),
     truePeakDb: asNumber(raw['truePeakDb']),
+    archived: raw['archived'] === true,
   };
+}
+
+/** Songs under review stay out of shuffle and of a list queue, unless one was opened on purpose. */
+export function playableTracks(tracks: readonly Track[], keepId?: number): Track[] {
+  return tracks.filter((track) => track.archived !== true || track.id === keepId);
 }
 
 export function trackTitle(track: Track | null | undefined): string {

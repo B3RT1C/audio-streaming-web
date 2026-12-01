@@ -469,6 +469,24 @@
   margin: 0.8rem 0 0.4rem;
 }
 
+.menu-anchor {
+  position: relative;
+}
+
+.menu-anchor .menu-backdrop {
+  background: transparent;
+}
+
+.menu-anchor .sheet {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: 16rem;
+  max-width: calc(100vw - 1.5rem);
+}
+
 .round-play {
   width: 56px;
   height: 56px;
@@ -693,6 +711,7 @@
     gap: 0.5rem;
     font-weight: 650;
     overflow: hidden;
+    cursor: pointer;
   }
 
   .side-name {
@@ -717,6 +736,24 @@
     margin-top: 0.2rem;
     overflow: auto;
     min-height: 0;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    cursor: grab;
+    user-select: none;
+    overscroll-behavior: contain;
+
+    &::-webkit-scrollbar {
+      display: none;
+      width: 0;
+    }
+
+    &.dragging {
+      cursor: grabbing;
+
+      .playlist-chip {
+        cursor: grabbing;
+      }
+    }
   }
 
   .sidebar .new-playlist {
@@ -888,8 +925,33 @@
   grid-auto-columns: 128px;
   gap: 0.8rem;
   overflow-x: auto;
-  padding-bottom: 0.4rem;
+  padding-bottom: 0.15rem;
   scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+
+  &::-webkit-scrollbar {
+    display: none;
+    height: 0;
+  }
+
+  &.dragging {
+    cursor: grabbing;
+    scroll-snap-type: none;
+
+    .hit-card {
+      cursor: grabbing;
+    }
+  }
+
+  img {
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
 }
 
 .hit-card {
@@ -902,6 +964,7 @@
   color: inherit;
   text-align: left;
   padding: 0;
+  cursor: pointer;
   scroll-snap-align: start;
 
   &.artist {
@@ -1018,6 +1081,14 @@
   white-space: nowrap;
   font-weight: 700;
   font-size: 0.9rem;
+}
+
+.hit-card.archived {
+  opacity: 0.42;
+
+  .hit-art {
+    filter: grayscale(1);
+  }
 }
 
 .hit-card.playing .hit-name {

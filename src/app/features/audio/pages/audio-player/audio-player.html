@@ -86,25 +86,31 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
             </button>
             <button type="button" class="btn btn-ghost shuffle-play" (click)="playActivePlaylistRandom()">Aleatorio</button>
-            <button type="button" class="more" aria-label="Opciones de la lista" [attr.aria-expanded]="playlistMenu()" (click)="playlistMenu.set(!playlistMenu())">
-              <span></span><span></span><span></span>
-            </button>
-            @if (playlistMenu()) {
-              <button type="button" class="menu-backdrop" aria-label="Cerrar menú" (click)="playlistMenu.set(false)"></button>
-              <div class="sheet" role="menu">
-                <button type="button" role="menuitem" (click)="playlistMenu.set(false); startRename()">Renombrar</button>
-                <button type="button" role="menuitem" (click)="editPlaylistTags()">Etiquetas</button>
-                @if (offline.supported) {
-                  <button type="button" role="menuitem" [disabled]="!!offline.progress()" (click)="savePlaylistOffline()">Descargar sin conexión</button>
-                  @if (playlistOfflineCount() > 0) {
-                    <button type="button" role="menuitem" (click)="removePlaylistOffline()">Quitar descargas</button>
-                  }
-                } @else {
-                  <button type="button" role="menuitem" disabled title="Necesita HTTPS">Sin conexión: necesita HTTPS</button>
-                }
-                <button type="button" role="menuitem" class="danger" (click)="playlistMenu.set(false); deletePlaylist()">Borrar lista</button>
-              </div>
+            @if (reordering()) {
+              <button type="button" class="btn btn-ghost" (click)="reordering.set(false)">Listo</button>
             }
+            <div class="menu-anchor">
+              <button type="button" class="more" aria-label="Opciones de la lista" [attr.aria-expanded]="playlistMenu()" (click)="playlistMenu.set(!playlistMenu())">
+                <span></span><span></span><span></span>
+              </button>
+              @if (playlistMenu()) {
+                <button type="button" class="menu-backdrop" aria-label="Cerrar menú" (click)="playlistMenu.set(false)"></button>
+                <div class="sheet" role="menu">
+                  <button type="button" role="menuitem" (click)="toggleReorder()">{{ reordering() ? 'Terminar de ordenar' : 'Reordenar' }}</button>
+                  <button type="button" role="menuitem" (click)="playlistMenu.set(false); startRename()">Renombrar</button>
+                  <button type="button" role="menuitem" (click)="editPlaylistTags()">Etiquetas</button>
+                  @if (offline.supported) {
+                    <button type="button" role="menuitem" [disabled]="!!offline.progress()" (click)="savePlaylistOffline()">Descargar sin conexión</button>
+                    @if (playlistOfflineCount() > 0) {
+                      <button type="button" role="menuitem" (click)="removePlaylistOffline()">Quitar descargas</button>
+                    }
+                  } @else {
+                    <button type="button" role="menuitem" disabled title="Necesita HTTPS">Sin conexión: necesita HTTPS</button>
+                  }
+                  <button type="button" role="menuitem" class="danger" (click)="playlistMenu.set(false); deletePlaylist()">Borrar lista</button>
+                </div>
+              }
+            </div>
           </div>
         }
         @if (offline.progress(); as progress) {
@@ -120,8 +126,10 @@
           [loading]="false"
           emptyMessage="Esta lista está vacía. Añade canciones desde Inicio."
           mode="playlist"
+          [reordering]="reordering()"
           (selected)="playVisible($event)"
           (edit)="openEdit($event)"
+          (archive)="archiveTrack($event)"
           (remove)="removeFromPlaylist($event)"
           (move)="moveEntry($event)"
           (reordered)="reorderPlaylist($event)"
@@ -202,6 +210,7 @@
             mode="library"
             (selected)="playSearchResult($event)"
             (edit)="openEdit($event)"
+            (archive)="archiveTrack($event)"
             (add)="addingTrack.set($event)"
             (delete)="deleteTrack($event)"
             (tagSelected)="applyTag($event)"
@@ -467,7 +476,7 @@
               <h2 class="group-title">Escuchado hace poco</h2>
               <div class="hit-row">
                 @for (track of homeRecent(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -479,7 +488,7 @@
               <h2 class="group-title">Lo que más escuchas</h2>
               <div class="hit-row">
                 @for (track of homeMostPlayed(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -491,7 +500,7 @@
               <h2 class="group-title">Añadido recientemente</h2>
               <div class="hit-row">
                 @for (track of homeAdded(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -530,6 +539,7 @@
           mode="library"
           (selected)="playVisible($event)"
           (edit)="openEdit($event)"
+          (archive)="archiveTrack($event)"
           (add)="addingTrack.set($event)"
           (delete)="deleteTrack($event)"
           (tagSelected)="applyTag($event)"

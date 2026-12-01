@@ -3,6 +3,7 @@ import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, si
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap } from 'rxjs/operators';
 import { AudioList } from '../../components/audio-list/audio-list';
+import { DragScroll } from '../../directives/drag-scroll';
 import { FacetSearch } from '../../components/facet-search/facet-search';
 import { FilterPanel } from '../../components/filter-panel/filter-panel';
 import { MetadataDialog } from '../../components/metadata-dialog/metadata-dialog';
@@ -15,7 +16,7 @@ import { UploadDialog } from '../../components/upload-dialog/upload-dialog';
 import { Artist, FilterSuggestion, TagSummary, TagType } from '../../models/catalog';
 import { createUploadDraft, UploadDraft } from '../../models/upload-draft';
 import { Playlist, PlaylistItem } from '../../models/playlist';
-import { Track, TrackEdit, TrackRow, trackTitle } from '../../models/track';
+import { playableTracks, Track, TrackEdit, TrackRow, trackTitle } from '../../models/track';
 import { DEFAULT_LOUDNESS } from '../../utils/loudness';
 import { formatBytes, OfflineService } from '../../services/offline.service';
 import {
@@ -89,7 +90,7 @@ interface TagEditTarget {
 
 @Component({
   selector: 'app-audio-player',
-  imports: [AudioList, UploadDialog, MetadataDialog, PlaylistPicker, PlayerBar, TagsDialog, FilterPanel, FacetSearch, TagTypesView, StatsView],
+  imports: [AudioList, DragScroll, UploadDialog, MetadataDialog, PlaylistPicker, PlayerBar, TagsDialog, FilterPanel, FacetSearch, TagTypesView, StatsView],
   templateUrl: './audio-player.html',
   styleUrl: './audio-player.scss',
 })
@@ -109,6 +110,8 @@ export class AudioPlayer implements OnInit {
   readonly accept = UPLOAD_ACCEPT;
   readonly section = signal<Section>('home');
   readonly playlistMenu = signal(false);
+  /** Drag handles on the open playlist. Turned on from the list menu. */
+  readonly reordering = signal(false);
   readonly cover = coverArt;
   readonly trackTitle = trackTitle;
 
@@ -140,6 +143,11 @@ export class AudioPlayer implements OnInit {
     const saved = this.offline.savedIds();
     return this.playlistEntries().filter((entry) => saved.has(entry.audioId)).length;
   });
+
+  toggleReorder(): void {
+    this.playlistMenu.set(false);
+    this.reordering.update((on) => !on);
+  }
 
   async savePlaylistOffline(): Promise<void> {
     this.playlistMenu.set(false);
@@ -207,7 +215,7 @@ export class AudioPlayer implements OnInit {
   }
 
   playShelf(tracks: Track[], track: Track, shelf = 'Inicio'): void {
-    this.player.playTracks(tracks, track.id, this.playOrigin(), { kind: 'home', name: shelf });
+    this.player.playTracks(playableTracks(tracks, track.id), track.id, this.playOrigin(), { kind: 'home', name: shelf });
   }
 
   playlistCoverUrl(playlist: { coverAudioId?: number | null }, size: number): string | null {
@@ -250,6 +258,16 @@ export class AudioPlayer implements OnInit {
   readonly tagsLoading = signal(false);
   readonly tagsLoaded = signal(false);
   readonly activePlaylist = signal<Playlist | null>(null);
+  private reorderFor: number | null = null;
+  private readonly resetReorder = effect(() => {
+    const id = this.activePlaylist()?.id ?? null;
+    untracked(() => {
+      if (this.reorderFor !== id) {
+        this.reorderFor = id;
+        this.reordering.set(false);
+      }
+    });
+  });
   readonly firstLoad = signal(true);
   readonly searching = signal(false);
   readonly libraryError = signal('');
@@ -660,14 +678,15 @@ export class AudioPlayer implements OnInit {
   }
 
   playFilteredRandom(): void {
-    this.playShuffledList(this.section() === 'search' ? this.searchSongs() : this.libraryTracks());
+    const tracks = this.section() === 'search' ? this.searchSongs() : this.libraryTracks();
+    this.playShuffledList(playableTracks(tracks));
   }
 
   playActivePlaylistRandom(): void {
     const tracks = this.playlistEntries()
       .map((entry) => entry.track)
       .filter((entry): entry is Track => entry != null);
-    this.playShuffledList(tracks);
+    this.playShuffledList(playableTracks(tracks));
   }
 
   openEdit(track: Track): void {
@@ -820,9 +839,10 @@ export class AudioPlayer implements OnInit {
       : this.section() === 'search'
         ? this.searchEntries()
         : this.homeEntries();
-    const tracks = source
-      .map((entry) => entry.track)
-      .filter((entry): entry is Track => entry != null);
+    const tracks = playableTracks(
+      source.map((entry) => entry.track).filter((entry): entry is Track => entry != null),
+      track.id,
+    );
     const queue = this.player.queue();
     const sameQueue =
       queue.length === tracks.length && queue.every((item, index) => item.id === tracks[index]?.id);
@@ -835,9 +855,11 @@ export class AudioPlayer implements OnInit {
 
   playActivePlaylist(): void {
     const playlist = this.activePlaylist();
-    const tracks = this.playlistEntries()
-      .map((entry) => entry.track)
-      .filter((entry): entry is Track => entry != null);
+    const tracks = playableTracks(
+      this.playlistEntries()
+        .map((entry) => entry.track)
+        .filter((entry): entry is Track => entry != null),
+    );
     if (tracks.length === 0 || !playlist) {
       this.actionError.set('Esta lista no tiene canciones reproducibles.');
       return;
@@ -1059,6 +1081,17 @@ export class AudioPlayer implements OnInit {
       });
   }
 
+  archiveTrack(track: Track): void {
+    const archived = track.archived !== true;
+    this.audioService
+      .updateMetadata(track.id, { archived })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => this.rememberTrack({ ...track, ...updated, archived: updated?.archived ?? archived }),
+        error: (err: unknown) => this.actionError.set(toUserMessage('metadata', err)),
+      });
+  }
+
   deleteTrack(track: Track): void {
     this.audioService
       .delete(track.id)
@@ -1220,6 +1253,21 @@ export class AudioPlayer implements OnInit {
     this.playlistMenu.set(false);
     this.section.set('home');
     this.onLibraryFilters({ ...current, [key]: uniqueTags([...current[key], tag]) });
+  }
+
+  private rememberTrack(track: Track): void {
+    const apply = (item: Track) => (item.id === track.id ? { ...item, ...track } : item);
+    this.catalog.update((list) => list.map(apply));
+    this.results.update((list) => list.map(apply));
+    const playlist = this.activePlaylist();
+    if (playlist?.items?.some((item) => item.audioId === track.id)) {
+      this.activePlaylist.set({
+        ...playlist,
+        items: playlist.items.map((item) =>
+          item.audioId === track.id ? { ...item, audio: item.audio ? { ...item.audio, ...track } : track } : item,
+        ),
+      });
+    }
   }
 
   private playShuffledList(tracks: Track[]): void {
