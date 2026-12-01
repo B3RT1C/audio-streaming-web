@@ -336,6 +336,25 @@ describe('AudioPlayer', () => {
     http.match(() => true).forEach((request) => request.flush(null));
   });
 
+  it('skips archived songs when the playlist play button is pressed', () => {
+    const player = fixture.componentInstance;
+    player.openPlaylist(7);
+    http.expectOne((request) => request.url.endsWith('/playlists/7')).flush({
+      id: 7,
+      name: 'Viaje',
+      itemCount: 2,
+      items: [
+        { position: 1, audioId: 4, audio: { id: 4, name: 'a.mp3', path: 'p', extension: 'mp3', title: 'Noche', archived: true } },
+        { position: 2, audioId: 9, audio: { id: 9, name: 'b.mp3', path: 'p', extension: 'mp3', title: 'Amanecer' } },
+      ],
+    });
+    fixture.detectChanges();
+    player.playActivePlaylist();
+    expect(player.player.queue().map((track) => track.id)).toEqual([9]);
+    expect(player.player.current()?.id).toBe(9);
+    http.match(() => true).forEach((request) => request.flush(null));
+  });
+
   it('lists artists with their counts and opens tag editing', () => {
     fixture.componentInstance.showSection('artists');
     http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/artists')).flush([
