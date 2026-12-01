@@ -33,6 +33,7 @@
 </button>
 
 <div class="desk" aria-label="Reproductor">
+  <div class="desk-left">
   <button type="button" class="desk-id" (click)="open()">
     <span class="art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (thumbUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</span>
     <span class="now">
@@ -50,6 +51,12 @@
     </span>
     </span>
   </button>
+  @if (player.queueSource(); as source) {
+    <button type="button" class="desk-source" [attr.title]="sourceLabel(source) + ': ' + sourceShort(source)" (click)="goToSource(source)">
+      <span class="desk-source-kind">Desde</span> {{ sourceShort(source) }}
+    </button>
+  }
+  </div>
   <div class="desk-mid">
     <div class="transport">
       <button type="button" class="icon" [class.on]="player.shuffle()" [attr.aria-pressed]="player.shuffle()" [attr.aria-label]="player.shuffleLabel()" (click)="player.toggleShuffle()">
@@ -104,7 +111,14 @@
       <button type="button" class="icon" aria-label="Cerrar reproductor" (click)="close()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
-      <p>Reproduciendo</p>
+      @if (player.queueSource(); as source) {
+        <button type="button" class="full-source" [attr.aria-label]="sourceLabel(source) + ': ' + source.name + '. Ir'" (click)="goToSource(source)">
+          <span class="full-source-kind">{{ sourceLabel(source) }}</span>
+          <strong class="full-source-name" [attr.title]="sourceShort(source)">{{ sourceShort(source) }}</strong>
+        </button>
+      } @else {
+        <p>Reproduciendo</p>
+      }
       <div class="top-actions">
       <button type="button" class="icon sleep" [class.on]="player.sleepMode() !== 'off'" [attr.aria-pressed]="player.sleepMode() !== 'off'" [attr.aria-label]="'Temporizador: ' + sleepText()" [attr.title]="sleepText()" (click)="cycleSleep()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
@@ -177,7 +191,12 @@
     </div>
     <div class="queue">
       <div class="queue-head">
-        <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
+        <div class="queue-title">
+          <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
+          @if (player.queueSource(); as source) {
+            <button type="button" class="queue-source" [attr.title]="sourceShort(source)" (click)="goToSource(source)">Siguiente desde: <strong>{{ sourceShort(source) }}</strong></button>
+          }
+        </div>
         @if (player.queue().length > 1) {
           <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
         }

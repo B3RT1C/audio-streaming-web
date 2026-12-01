@@ -54,4 +54,13 @@ describe('player session', () => {
     expect(restored?.position).toBe(0);
     expect(restoreQueue(saved, [track(99)])).toBeNull();
   });
+
+  it('keeps where the queue came from, and older saves without it still restore', () => {
+    const cursor = { index: 0, shuffle: false, repeat: 'off' as const, order: [], cursor: 0 };
+    const saved = toSavedSession(queue, cursor, 0, new Date(), { kind: 'playlist', id: 7, name: 'Chill' });
+    const restored = restoreQueue(parseSavedSession(JSON.stringify(saved))!, queue);
+    expect(restored?.source).toEqual({ kind: 'playlist', id: 7, name: 'Chill' });
+    const old = { ...toSavedSession(queue, cursor, 0)!, source: { kind: 'bogus' } };
+    expect(restoreQueue(parseSavedSession(JSON.stringify(old))!, queue)?.source).toBeNull();
+  });
 });
