@@ -562,6 +562,12 @@
   </nav>
 </div>
 
+@if (updates.updateAvailable()) {
+  <div class="update-toast" role="status">
+    <span>Hay una versión nueva de la app.</span>
+    <button type="button" class="btn btn-primary" (click)="updates.reload()">Recargar</button>
+  </div>
+}
 <app-player-bar (openSource)="openQueueSource($event)"></app-player-bar>
 
 <input

@@ -168,6 +168,21 @@ export class PlayerService {
     saveLoudnessSettings(next);
   }
 
+  /** False where the page cannot change the volume (iOS ignores `audio.volume`): the slider is hidden. */
+  readonly volumeSupported = signal(detectVolumeSupport());
+  readonly muted = computed(() => this.volume() === 0);
+
+  /** Mute keeps the previous level (also across reloads) and unmute brings it back. */
+  toggleMute(): void {
+    if (this.volume() > 0) {
+      writeStored(VOLUME_BEFORE_MUTE_KEY, String(this.volume()));
+      this.setVolume(0);
+      return;
+    }
+    const before = Number(readStored(VOLUME_BEFORE_MUTE_KEY));
+    this.setVolume(Number.isFinite(before) && before > 0 && before <= 1 ? before : 1);
+  }
+
   setVolume(value: number): void {
     const next = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 1));
     this.volume.set(next);
@@ -806,6 +821,41 @@ function writeSession(value: string | null): void {
 }
 
 export const VOLUME_STORAGE_KEY = 'audio-streaming.volume';
+export const VOLUME_BEFORE_MUTE_KEY = 'audio-streaming.volume-before-mute';
+
+/** iOS keeps `volume` at 1 whatever is set; everywhere else the value sticks. */
+export function detectVolumeSupport(make: () => HTMLMediaElement | null = defaultProbe): boolean {
+  try {
+    const probe = make();
+    if (!probe) {
+      return true;
+    }
+    probe.volume = 0.5;
+    return Math.abs(probe.volume - 0.5) < 0.01;
+  } catch {
+    return true;
+  }
+}
+
+function defaultProbe(): HTMLMediaElement | null {
+  return typeof document === 'undefined' ? null : document.createElement('audio');
+}
+
+function readStored(key: string): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not remembered.
+  }
+}
 
 function readVolume(): number {
   try {

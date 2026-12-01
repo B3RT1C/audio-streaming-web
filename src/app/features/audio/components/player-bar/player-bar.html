@@ -97,10 +97,12 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 11h12M4 16h7"/><path class="solid" d="m15 14 6 3.5-6 3.5z"/></svg>
       <span class="queue-count">{{ player.queue().length }}</span>
     </button>
-    <label class="volume">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7"/></svg>
+    <div class="volume">
+      <button type="button" class="icon mute" [attr.aria-pressed]="player.muted()" [attr.aria-label]="player.muted() ? 'Activar sonido' : 'Silenciar'" (click)="player.toggleMute()">
+        <ng-container *ngTemplateOutlet="speaker"></ng-container>
+      </button>
       <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" (input)="onVolume($event)">
-    </label>
+    </div>
   </div>
 </div>
 
@@ -182,6 +184,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
       </button>
     </div>
+    @if (player.volumeSupported()) {
+      <div class="full-volume">
+        <button type="button" class="icon mute" [attr.aria-pressed]="player.muted()" [attr.aria-label]="player.muted() ? 'Activar sonido' : 'Silenciar'" (click)="player.toggleMute()">
+          <ng-container *ngTemplateOutlet="speaker"></ng-container>
+        </button>
+        <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" [style.--fill]="volumePercent() + '%'" (input)="onVolume($event)">
+        <span class="volume-value" aria-hidden="true">{{ volumePercent() }}%</span>
+      </div>
+    }
     @if (player.error()) {
       <p class="dock-error">{{ player.error() }}</p>
     }
@@ -230,3 +241,13 @@
 }
 
 <audio #audio playsinline preload="none"></audio>
+
+<ng-template #speaker>
+  @if (player.muted()) {
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="m16 9 5 6M21 9l-5 6"/></svg>
+  } @else if (player.volume() < 0.5) {
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5"/></svg>
+  } @else {
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="solid" d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+  }
+</ng-template>

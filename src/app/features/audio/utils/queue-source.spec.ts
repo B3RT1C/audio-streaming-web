@@ -1,4 +1,4 @@
-import { normalizeQueueSource, queueSourceLabel, queueSourceShort } from './queue-source';
+import { inferLibrarySource, normalizeQueueSource, queueSourceLabel, queueSourceShort } from './queue-source';
 
 describe('queue source', () => {
   it('labels sources Spotify-style and keeps names as given', () => {
@@ -28,5 +28,13 @@ describe('queue source', () => {
       playlistTags: [],
       tokens: [{ type: 'genre', value: 'Rock' }],
     });
+  });
+
+  it('names an old saved queue «Biblioteca» only when it is exactly the whole library', () => {
+    expect(inferLibrarySource([3, 1, 2], [[1, 2, 3]])).toEqual({ kind: 'library', name: 'Biblioteca' });
+    expect(inferLibrarySource([3, 1], [[1, 2, 3], [1, 3]])).toEqual({ kind: 'library', name: 'Biblioteca' });
+    expect(inferLibrarySource([3, 1], [[1, 2, 3]])).toBeNull();
+    expect(inferLibrarySource([1, 1, 2], [[1, 2]])).toBeNull();
+    expect(inferLibrarySource([1], [[1]])).toBeNull();
   });
 });
