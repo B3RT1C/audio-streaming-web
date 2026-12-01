@@ -131,6 +131,34 @@ describe('AudioPlayer', () => {
     const chip = fixture.nativeElement.querySelector('.playlist-chip') as HTMLElement;
     expect(chip.textContent).toContain('2');
     expect(chip.textContent).not.toContain('9');
+
+    // «Reproduciendo desde playlist · Viaje» in the full player, and tapping it goes back there.
+    const player = fixture.componentInstance;
+    player.playActivePlaylist();
+    expect(player.player.queueSource()).toEqual({ kind: 'playlist', id: 7, name: 'Viaje' });
+    player.player.fullView.set(true);
+    fixture.detectChanges();
+    const source = fixture.nativeElement.querySelector('.full-source') as HTMLButtonElement;
+    expect(source.textContent).toContain('Reproduciendo desde playlist');
+    expect(source.textContent).toContain('Viaje');
+    expect(fixture.nativeElement.querySelector('.queue-source')?.textContent).toContain('Siguiente desde: Viaje');
+    player.activePlaylist.set(null);
+    source.click();
+    expect(player.player.fullView()).toBe(false);
+    http.expectOne((request) => request.url.endsWith('/playlists/7')).flush({ id: 7, name: 'Viaje', itemCount: 0, items: [] });
+    http.match(() => true).forEach((request) => request.flush(null));
+  });
+
+  it('names the queue source after the view it was played from', () => {
+    const player = fixture.componentInstance;
+    expect(player.queueSourceHere()).toEqual({ kind: 'library', name: 'Biblioteca' });
+    player.searchArtist('Luna');
+    http.match(() => true).forEach((request) => request.flush([]));
+    expect(player.queueSourceHere()).toEqual({ kind: 'artist', name: 'Luna' });
+    player.showSection('search');
+    http.match(() => true).forEach((request) => request.flush([]));
+    player.searchText.set('noche');
+    expect(player.queueSourceHere()).toEqual({ kind: 'search', name: 'noche', query: 'noche' });
   });
 
   it('reloads the library after an upload that answers with a message and no id', async () => {

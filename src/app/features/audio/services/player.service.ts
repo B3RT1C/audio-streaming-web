@@ -22,6 +22,7 @@ import {
 } from '../utils/playback-queue';
 import { playbackErrorMessage } from '../utils/api-error';
 import { PlayOrigin } from '../utils/listen-clock';
+import { QueueSource } from '../utils/queue-source';
 import {
   parseSavedSession,
   PLAYER_SESSION_STORAGE_KEY,
@@ -66,6 +67,8 @@ export class PlayerService {
   static readonly SESSION_SAVE_EVERY_MS = 5000;
 
   readonly queue = signal<Track[]>([]);
+  /** Where the queue came from; null after a single-song start, «Vaciar cola» or an empty queue. */
+  readonly queueSource = signal<QueueSource | null>(null);
   readonly currentTime = signal(0);
   readonly duration = signal(0);
   readonly playing = signal(false);
@@ -107,6 +110,7 @@ export class PlayerService {
       // Persist whenever the queue or its cursor changes.
       this.queue();
       this.cursorState();
+      this.queueSource();
       if (this.sessionRestoreTried) {
         this.saveSession();
       }
@@ -132,6 +136,7 @@ export class PlayerService {
       return false;
     }
     this.queue.set(restored.tracks);
+    this.queueSource.set(restored.source);
     this.cursorState.set(restored.cursor);
     this.loadCurrent(false);
     this.pendingSeek = restored.position;
@@ -238,7 +243,7 @@ export class PlayerService {
     }
   }
 
-  playTracks(tracks: Track[], startId?: number, origin?: PlayOrigin): void {
+  playTracks(tracks: Track[], startId?: number, origin?: PlayOrigin, source: QueueSource | null = null): void {
     const startIndex =
       startId == null ? 0 : Math.max(0, tracks.findIndex((track) => track.id === startId));
     this.capturePosition();
@@ -246,6 +251,7 @@ export class PlayerService {
       this.report.setOrigin(origin);
     }
     this.queue.set(tracks);
+    this.queueSource.set(source);
     this.cursorState.set(
       replaceQueue(tracks.length, startIndex, this.cursorState(), Math.random),
     );
@@ -257,7 +263,12 @@ export class PlayerService {
    * Plays `tracks` in a deterministic random order. The current track stays
    * first in that order, and nothing repeats until every track has played.
    */
-  playShuffled(tracks: Track[], seed: number = randomSeed(), origin?: PlayOrigin): void {
+  playShuffled(
+    tracks: Track[],
+    seed: number = randomSeed(),
+    origin?: PlayOrigin,
+    source: QueueSource | null = null,
+  ): void {
     if (tracks.length === 0) {
       return;
     }
@@ -267,6 +278,7 @@ export class PlayerService {
       this.report.setOrigin(origin);
     }
     this.queue.set(tracks);
+    this.queueSource.set(source);
     this.cursorState.set({
       index: order[0] ?? 0,
       shuffle: true,
@@ -326,7 +338,7 @@ export class PlayerService {
       return;
     }
     if (!this.current() || !audio.src) {
-      this.playTracks(this.queue(), this.queue()[0]?.id);
+      this.playTracks(this.queue(), this.queue()[0]?.id, undefined, this.queueSource());
       return;
     }
     if (audio.paused) {
@@ -416,6 +428,7 @@ export class PlayerService {
       this.capturePosition();
     }
     if (nextQueue.length === 0) {
+      this.queueSource.set(null);
       this.cursorState.set(createQueueCursor(0, -1));
       this.report.close(false);
       this.clearElement();
@@ -436,6 +449,7 @@ export class PlayerService {
       return;
     }
     this.queue.set([current]);
+    this.queueSource.set(null);
     this.cursorState.update((cursor) => ({ ...cursor, index: 0, order: cursor.shuffle ? [0] : [], cursor: 0 }));
   }
 
@@ -466,7 +480,7 @@ export class PlayerService {
     const position = this.audio && Number.isFinite(this.audio.currentTime) && this.audio.currentTime > 0
       ? this.audio.currentTime
       : this.pendingSeek || this.currentTime();
-    const saved = toSavedSession(this.queue(), this.cursorState(), position);
+    const saved = toSavedSession(this.queue(), this.cursorState(), position, new Date(), this.queueSource());
     writeSession(saved ? JSON.stringify(saved) : null);
   }
 

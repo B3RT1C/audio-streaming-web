@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.6
+
+- «Reproduciendo desde»: la cola recuerda de dónde salió (playlist, artista, búsqueda, filtro, estantería de Inicio, ranking de Estadísticas o biblioteca). En el reproductor ampliado, en lugar de «Reproduciendo» se ve «REPRODUCIENDO DESDE PLAYLIST» y el nombre en negrita; al pulsarlo se cierra el reproductor y se abre esa vista.
+- La cola muestra «Siguiente desde: …» (también se puede pulsar) y, en escritorio ancho (≥ 1200 px), la barra inferior lleva una pastilla «Desde …».
+- El origen se guarda con la cola, así que sigue ahí al recargar. «Añadir a la cola» y «Reproducir a continuación» lo mantienen; empezar una sola canción, «Vaciar cola» o quedarse sin cola lo quitan.
+- Arreglado: el botón «Vaciar cola» se estiraba y perdía su forma de pastilla.
+- Presupuesto de tamaño inicial: aviso a 560 kB (antes 500 kB).
+
 ## 0.6.5
 
 - «Escuchado hace poco» y «Lo que más escuchas» en Inicio usan las estadísticas del servidor (escuchas de todos los dispositivos): `GET /stats/recent` y el ranking de canciones. Lo que suena en este dispositivo desde que se abrió la app sale primero aunque aún no cuente. Si el servidor no responde o aún no tiene datos (menos de 3 canciones con 2+ escuchas), se usa el historial local como antes. Se refresca al volver a Inicio, como mucho una vez por minuto.

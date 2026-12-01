@@ -283,6 +283,82 @@ svg {
   }
 }
 
+.full-source {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  min-width: 0;
+  max-width: calc(100% - 7rem);
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+
+  &:hover .full-source-name,
+  &:focus-visible .full-source-name {
+    text-decoration: underline;
+  }
+}
+
+.full-source-kind {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.full-source-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+  }
+}
+
+.queue .queue-source {
+  display: block;
+  width: auto;
+  min-height: 0;
+  max-width: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+
+  strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  &:hover strong {
+    text-decoration: underline;
+  }
+}
+
 .grabber {
   flex: none;
   align-self: center;
@@ -407,7 +483,12 @@ svg {
   gap: 0.5rem;
 }
 
-.queue-clear {
+.queue .queue-clear {
+  flex: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
   min-height: 40px;
   padding: 0 0.8rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -515,6 +596,38 @@ svg {
     align-items: center;
     min-height: var(--player-h);
     padding: 0.45rem 1rem;
+  }
+
+  .desk-left {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .desk-source {
+    display: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 11rem;
+    overflow: hidden;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--text);
+    }
+  }
+
+  .desk-source-kind {
+    opacity: 0.75;
   }
 
   .desk-id {
@@ -628,5 +741,11 @@ svg {
     flex: 1;
     max-height: none;
     min-height: 0;
+  }
+}
+
+@media (min-width: 1200px) {
+  .desk-source {
+    display: inline-block;
   }
 }

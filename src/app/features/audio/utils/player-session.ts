@@ -1,5 +1,6 @@
 import { Track } from '../models/track';
 import { QueueCursor, RepeatMode } from './playback-queue';
+import { normalizeQueueSource, QueueSource } from './queue-source';
 
 /** Where the last queue, position and modes are kept so a reloaded tab picks up where it left off. */
 export const PLAYER_SESSION_STORAGE_KEY = 'audio-streaming.player-session.v1';
@@ -13,12 +14,15 @@ export interface SavedPlayerSession {
   order: number[];
   position: number;
   savedAt: string;
+  /** Where the queue came from (optional; older saves have none). */
+  source?: QueueSource;
 }
 
 export interface RestoredQueue {
   tracks: Track[];
   cursor: QueueCursor;
   position: number;
+  source: QueueSource | null;
 }
 
 const REPEAT_MODES: readonly RepeatMode[] = ['off', 'all', 'one'];
@@ -28,6 +32,7 @@ export function toSavedSession(
   cursor: QueueCursor,
   position: number,
   now: Date = new Date(),
+  source: QueueSource | null = null,
 ): SavedPlayerSession | null {
   if (queue.length === 0 || cursor.index < 0 || cursor.index >= queue.length) {
     return null;
@@ -41,6 +46,7 @@ export function toSavedSession(
     order: cursor.shuffle ? [...cursor.order] : [],
     position: Number.isFinite(position) && position > 0 ? Math.floor(position) : 0,
     savedAt: now.toISOString(),
+    ...(source ? { source } : {}),
   };
 }
 
@@ -65,6 +71,7 @@ export function parseSavedSession(raw: string | null): SavedPlayerSession | null
     return null;
   }
   const order = Array.isArray(data.order) ? data.order.filter((i) => Number.isInteger(i)) : [];
+  const source = normalizeQueueSource(data.source);
   return {
     v: 1,
     ids: data.ids,
@@ -74,6 +81,7 @@ export function parseSavedSession(raw: string | null): SavedPlayerSession | null
     order,
     position: typeof data.position === 'number' && data.position > 0 ? data.position : 0,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',
+    ...(source ? { source } : {}),
   };
 }
 
@@ -120,6 +128,7 @@ export function restoreQueue(saved: SavedPlayerSession, catalog: readonly Track[
     tracks,
     cursor: { index, shuffle, repeat: saved.repeat, order, cursor: cursorPosition },
     position,
+    source: saved.source ?? null,
   };
 }
 
