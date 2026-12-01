@@ -284,6 +284,7 @@ svg {
 }
 
 .full-source {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -305,6 +306,9 @@ svg {
 }
 
 .full-source-kind {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.68rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -467,6 +471,37 @@ svg {
 .transport-lg {
   margin: 0.2rem 0 0.6rem;
   justify-content: space-between;
+}
+
+.full-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.1rem 0 0.6rem;
+  color: var(--text-muted);
+
+  .mute {
+    flex: none;
+    color: var(--text-muted);
+
+    &[aria-pressed='true'] {
+      color: var(--accent);
+    }
+  }
+
+  input {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--accent);
+  }
+
+  .volume-value {
+    flex: none;
+    width: 2.6rem;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
 }
 
 .dock-error,
@@ -684,6 +719,17 @@ svg {
     align-items: center;
     gap: 0.4rem;
     color: var(--text-muted);
+
+    .mute {
+      width: 36px;
+      height: 36px;
+      color: var(--text-muted);
+
+      &:hover,
+      &[aria-pressed='true'] {
+        color: var(--text);
+      }
+    }
 
     svg {
       width: 20px;

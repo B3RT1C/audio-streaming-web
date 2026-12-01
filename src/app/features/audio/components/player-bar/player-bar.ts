@@ -1,4 +1,5 @@
 import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { LikesService } from '../../services/likes.service';
@@ -9,6 +10,7 @@ import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/que
 
 @Component({
   selector: 'app-player-bar',
+  imports: [NgTemplateOutlet],
   templateUrl: './player-bar.html',
   styleUrl: './player-bar.scss',
 })
@@ -20,8 +22,10 @@ export class PlayerBar implements AfterViewInit {
   readonly expanded = this.player.fullView;
   /** «Reproduciendo desde …» tapped: the page opens that view (and closes the full player). */
   readonly openSource = output<QueueSource>();
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly sourceLabel = queueSourceLabel;
   readonly sourceShort = queueSourceShort;
+  readonly volumePercent = computed(() => Math.round(this.player.volume() * 100));
   private readonly resolver = inject(PlaybackResolver);
   /** Track ids whose cover failed to load (no embedded picture). */
   private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
@@ -107,7 +111,16 @@ export class PlayerBar implements AfterViewInit {
       const at = order.findIndex((item) => item.current);
       this.queueStart.set(Math.max(0, (at < 0 ? 0 : at) - 2));
       this.expanded.set(true);
+      // The list is virtual: scroll it to the current song, or a long shuffled queue looks empty.
+      setTimeout(() => this.scrollQueueToStart());
       void this.likes.ensureLoaded();
+    }
+  }
+
+  scrollQueueToStart(): void {
+    const list = this.host.nativeElement.querySelector('.queue-scroll') as HTMLElement | null;
+    if (list) {
+      list.scrollTop = this.queueStart() * this.queueRow;
     }
   }
 

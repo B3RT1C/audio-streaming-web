@@ -23,7 +23,7 @@ const LABELS: Record<QueueSourceKind, string> = {
   search: 'Reproduciendo desde búsqueda',
   ranking: 'Reproduciendo desde estadísticas',
   home: 'Reproduciendo desde Inicio',
-  library: 'Reproduciendo desde la biblioteca',
+  library: 'Reproduciendo desde',
   filter: 'Reproduciendo desde un filtro',
 };
 
@@ -85,4 +85,21 @@ export function normalizeQueueSource(raw: unknown): QueueSource | null {
 
 export function sameQueueSource(a: QueueSource | null, b: QueueSource | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * A queue saved before sources existed has none. It is only named «Biblioteca» when it holds exactly
+ * one of the given whole-library lists (same songs, any order); anything else stays unnamed.
+ */
+export function inferLibrarySource(queueIds: readonly number[], libraries: readonly (readonly number[])[]): QueueSource | null {
+  if (queueIds.length < 2) {
+    return null;
+  }
+  const queued = new Set(queueIds);
+  for (const library of libraries) {
+    if (library.length === queued.size && queued.size === queueIds.length && library.every((id) => queued.has(id))) {
+      return { kind: 'library', name: 'Biblioteca' };
+    }
+  }
+  return null;
 }

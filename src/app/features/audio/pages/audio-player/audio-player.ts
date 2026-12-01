@@ -56,7 +56,8 @@ import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
-import { QueueSource } from '../../utils/queue-source';
+import { inferLibrarySource, QueueSource } from '../../utils/queue-source';
+import { UpdateCheckService } from '../../services/update-check.service';
 import {
   emptyLibraryFilters,
   emptyNameTagFilters,
@@ -117,6 +118,7 @@ export class AudioPlayer implements OnInit {
   private readonly catalogById = computed(() => new Map(this.catalog().map((track) => [track.id, track])));
   // Server history (every device) when the API answers; this device's history otherwise.
   private readonly statsService = inject(StatsService);
+  readonly updates = inject(UpdateCheckService);
   readonly serverRecentIds = signal<number[] | null>(null);
   readonly serverTopIds = signal<number[] | null>(null);
   /** Played on this device since the app opened, newest first (may not be counted on the server yet). */
@@ -444,6 +446,7 @@ export class AudioPlayer implements OnInit {
   }
 
   ngOnInit(): void {
+    this.updates.start(this.destroyRef);
     const restored = viewFromSearch(location.search);
     this.query.set(restored.library.q);
     this.titleFilter.set(restored.library.title);
@@ -1230,6 +1233,19 @@ export class AudioPlayer implements OnInit {
     this.player.playShuffled(tracks, randomSeed(), origin, this.queueSourceHere());
   }
 
+  /** A queue saved before 0.6.6 has no source: name it only when it is clearly the whole library. */
+  private nameRestoredQueue(catalog: Track[]): void {
+    if (this.player.queueSource()) {
+      return;
+    }
+    const all = catalog.map((track) => track.id);
+    const withoutLong = catalog.filter((track) => !isLongMix(track)).map((track) => track.id);
+    const inferred = inferLibrarySource(this.player.queue().map((track) => track.id), [all, withoutLong]);
+    if (inferred) {
+      this.player.queueSource.set(inferred);
+    }
+  }
+
   /** The view the user is looking at, as a queue source («Reproduciendo desde …»). */
   queueSourceHere(): QueueSource {
     const playlist = this.activePlaylist();
@@ -1344,7 +1360,9 @@ export class AudioPlayer implements OnInit {
           if (!this.filtersActive()) {
             this.results.set(tracks);
           }
-          if (!this.player.restoreSession(tracks)) {
+          if (this.player.restoreSession(tracks)) {
+            this.nameRestoredQueue(tracks);
+          } else {
             this.player.syncCatalog(tracks);
           }
           this.searching.set(false);
