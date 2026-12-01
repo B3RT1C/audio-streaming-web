@@ -26,6 +26,14 @@ export class PlayerBar implements AfterViewInit {
   readonly sourceLabel = queueSourceLabel;
   readonly sourceShort = queueSourceShort;
   readonly volumePercent = computed(() => Math.round(this.player.volume() * 100));
+  /** The full-player slider stays hidden until the volume button is pressed. */
+  readonly volumeOpen = signal(false);
+  readonly volumeButtonLabel = computed(() => {
+    if (!this.volumeOpen()) {
+      return 'Volumen';
+    }
+    return this.player.muted() ? 'Activar sonido' : 'Silenciar';
+  });
   private readonly resolver = inject(PlaybackResolver);
   /** Track ids whose cover failed to load (no embedded picture). */
   private readonly missingCovers = signal<ReadonlySet<number>>(new Set());
@@ -110,11 +118,22 @@ export class PlayerBar implements AfterViewInit {
       const order = this.player.playOrder();
       const at = order.findIndex((item) => item.current);
       this.queueStart.set(Math.max(0, (at < 0 ? 0 : at) - 2));
-      this.expanded.set(true);
+    }
+    this.expanded.set(true);
+    if (this.player.current()) {
       // The list is virtual: scroll it to the current song, or a long shuffled queue looks empty.
       setTimeout(() => this.scrollQueueToStart());
       void this.likes.ensureLoaded();
     }
+  }
+
+  /** Empty space on the desktop bar opens the full player. Buttons and sliders keep their own action. */
+  onDeskClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, label, [role="button"]')) {
+      return;
+    }
+    this.open();
   }
 
   scrollQueueToStart(): void {
@@ -130,7 +149,30 @@ export class PlayerBar implements AfterViewInit {
   }
 
   close(): void {
+    this.volumeOpen.set(false);
     this.expanded.set(false);
+  }
+
+  /** First press reveals the slider. While it is open, the same button mutes. */
+  onVolumeButton(event: Event): void {
+    event.stopPropagation();
+    if (!this.volumeOpen()) {
+      this.volumeOpen.set(true);
+      return;
+    }
+    this.player.toggleMute();
+  }
+
+  @HostListener('document:pointerdown', ['$event'])
+  onDocumentPointer(event: PointerEvent): void {
+    if (!this.volumeOpen()) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.full-volume')) {
+      return;
+    }
+    this.volumeOpen.set(false);
   }
 
   goToSource(source: QueueSource): void {

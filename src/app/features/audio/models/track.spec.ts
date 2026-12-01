@@ -2,6 +2,7 @@ import {
   isUrlLike,
   normalizeTrack,
   normalizeTrackList,
+  playableTracks,
   trackAlbum,
   trackSecondary,
   trackSubtitle,
@@ -57,6 +58,15 @@ describe('normalizeTrack', () => {
     expect(trackTitle(track)).toBe('Solo');
     expect(track?.artist).toBeNull();
     expect(trackSubtitle(track)).toBe('');
+    expect(track?.archived).toBe(false);
+  });
+
+  it('keeps an archived flag and leaves archived songs out of a normal queue', () => {
+    const archived = normalizeTrack({ id: 4, name: 'a.mp3', archived: true });
+    const active = normalizeTrack({ id: 5, name: 'b.mp3', archived: false });
+    expect(archived?.archived).toBe(true);
+    expect(playableTracks([archived!, active!]).map((track) => track.id)).toEqual([5]);
+    expect(playableTracks([archived!, active!], 4).map((track) => track.id)).toEqual([4, 5]);
   });
 });
 

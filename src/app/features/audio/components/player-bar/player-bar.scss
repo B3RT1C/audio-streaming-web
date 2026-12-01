@@ -476,6 +476,7 @@ svg {
 .full-volume {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   margin: -0.1rem 0 0.6rem;
   color: var(--text-muted);
@@ -626,11 +627,12 @@ svg {
 
   .desk {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 32rem) auto;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
     gap: 1rem;
     align-items: center;
     min-height: var(--player-h);
     padding: 0.45rem 1rem;
+    cursor: pointer;
   }
 
   .desk-left {
@@ -638,6 +640,7 @@ svg {
     align-items: center;
     gap: 0.6rem;
     min-width: 0;
+    max-width: 24rem;
   }
 
   .desk-source {
@@ -682,7 +685,17 @@ svg {
   .desk-mid {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+
+    .transport {
+      justify-content: flex-start;
+    }
+
+    .seek {
+      width: 100%;
+    }
   }
 
   .desk-right {

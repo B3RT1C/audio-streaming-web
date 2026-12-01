@@ -66,12 +66,15 @@ export class AudioList {
   readonly errorMessage = input('');
   readonly emptyMessage = input('No hay canciones.');
   readonly mode = input<'library' | 'playlist'>('library');
+  /** Playlist reorder handles, shown only while the list is being edited. */
+  readonly reordering = input(false);
 
   readonly selected = output<Track>();
   readonly edit = output<Track>();
   readonly add = output<Track>();
   readonly remove = output<number>();
   readonly delete = output<Track>();
+  readonly archive = output<Track>();
   readonly move = output<{ audioId: number; direction: -1 | 1 }>();
   readonly reordered = output<number[]>();
   readonly tagSelected = output<string>();
@@ -226,6 +229,11 @@ export class AudioList {
   requestEdit(track: Track): void {
     this.closeMenu();
     this.edit.emit(track);
+  }
+
+  requestArchive(track: Track): void {
+    this.closeMenu();
+    this.archive.emit(track);
   }
 
   requestAdd(track: Track): void {
