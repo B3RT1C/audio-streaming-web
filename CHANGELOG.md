@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.5
+
+- «Escuchado hace poco» y «Lo que más escuchas» en Inicio usan las estadísticas del servidor (escuchas de todos los dispositivos): `GET /stats/recent` y el ranking de canciones. Lo que suena en este dispositivo desde que se abrió la app sale primero aunque aún no cuente. Si el servidor no responde o aún no tiene datos (menos de 3 canciones con 2+ escuchas), se usa el historial local como antes. Se refresca al volver a Inicio, como mucho una vez por minuto.
+- Estadísticas: pulsar una canción del ranking la reproduce con el resto del ranking en cola (antes solo filtraba la biblioteca). Si la canción ya no está en el catálogo, se mantiene el filtro.
+- El ranking indica «N escuchas» en vez de solo el número.
+- Requiere backend 0.5.7.
+
 ## 0.6.4 — 2026-12-01
 
 - Con «Reproduciendo» abierto, pulsar cualquier entrada de la barra lateral (o de la barra inferior en el móvil), por ejemplo una playlist, cierra «Reproduciendo» y muestra lo pulsado, igual que la flecha.
