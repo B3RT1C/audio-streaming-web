@@ -20,17 +20,18 @@ import { DEFAULT_LOUDNESS } from '../../utils/loudness';
 import { formatBytes, OfflineService } from '../../services/offline.service';
 import {
   addPlayHistory,
-  mostPlayedTracks,
+  mergedMostPlayed,
+  mergedRecentTracks,
   readHomeHidden,
   readPlayHistory,
   recentlyAdded,
-  recentTracks,
   saveHomeHidden,
   topPlaylists,
 } from '../../utils/home-shelves';
 import { StatsRank } from '../../models/stats';
 import { AudioService } from '../../services/audio-service';
 import { CatalogService } from '../../services/catalog-service';
+import { StatsService } from '../../services/stats.service';
 import { PlayerService } from '../../services/player.service';
 import { PlaylistService } from '../../services/playlist-service';
 import { toUserMessage } from '../../utils/api-error';
@@ -113,8 +114,17 @@ export class AudioPlayer implements OnInit {
   readonly playHistory = signal<number[]>(readPlayHistory());
   readonly homeHidden = signal(readHomeHidden());
   private readonly catalogById = computed(() => new Map(this.catalog().map((track) => [track.id, track])));
-  readonly homeRecent = computed(() => recentTracks(this.playHistory(), this.catalogById()));
-  readonly homeMostPlayed = computed(() => mostPlayedTracks(this.playHistory(), this.catalogById()));
+  // Server history (every device) when the API answers; this device's history otherwise.
+  private readonly statsService = inject(StatsService);
+  readonly serverRecentIds = signal<number[] | null>(null);
+  readonly serverTopIds = signal<number[] | null>(null);
+  /** Played on this device since the app opened, newest first (may not be counted on the server yet). */
+  readonly sessionPlays = signal<number[]>([]);
+  private serverShelvesAt = 0;
+  readonly homeRecent = computed(() =>
+    mergedRecentTracks(this.sessionPlays(), this.serverRecentIds(), this.playHistory(), this.catalogById()),
+  );
+  readonly homeMostPlayed = computed(() => mergedMostPlayed(this.serverTopIds(), this.playHistory(), this.catalogById()));
   readonly homeAdded = computed(() =>
     recentlyAdded(this.showLongMixes() ? this.catalog() : this.catalog().filter((track) => !isLongMix(track))),
   );
@@ -407,7 +417,16 @@ export class AudioPlayer implements OnInit {
     effect(() => {
       const id = this.player.current()?.id;
       if (id != null) {
-        untracked(() => this.playHistory.set(addPlayHistory(this.playHistory(), id)));
+        untracked(() => {
+          this.playHistory.set(addPlayHistory(this.playHistory(), id));
+          this.sessionPlays.set([id, ...this.sessionPlays().filter((other) => other !== id)].slice(0, 50));
+        });
+      }
+    });
+    // Refresh the server-backed shelves when «Inicio» is shown (at most once a minute).
+    effect(() => {
+      if (this.section() === 'home') {
+        untracked(() => this.refreshServerShelves());
       }
     });
     // A heart in the player changes "Me gusta": refresh the playlist counts.
@@ -569,6 +588,28 @@ export class AudioPlayer implements OnInit {
 
   showLibrary(): void {
     this.showSection('home');
+  }
+
+  refreshServerShelves(force = false): void {
+    const now = Date.now();
+    if (!force && now - this.serverShelvesAt < 60_000) {
+      return;
+    }
+    this.serverShelvesAt = now;
+    this.statsService
+      .recent(24)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (rows) => this.serverRecentIds.set(rows.map((row) => row.id)),
+        error: () => this.serverRecentIds.set(null),
+      });
+    this.statsService
+      .top('audio', {}, 24)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ranks) => this.serverTopIds.set(ranks.filter((rank) => rank.plays >= 2).map((rank) => rank.id)),
+        error: () => this.serverTopIds.set(null),
+      });
   }
 
   showSection(section: Section): void {
@@ -801,7 +842,15 @@ export class AudioPlayer implements OnInit {
     this.player.playTracks(tracks, tracks[0].id, { source: 'playlist', playlistId: playlist.id });
   }
 
-  openStatsAudio(row: StatsRank): void {
+  /** Plays the chosen song from the ranking with the rest of the ranking queued; unknown ids fall back to a library filter. */
+  openStatsAudio(event: { row: StatsRank; rows: StatsRank[] }): void {
+    const byId = this.catalogById();
+    const row = event.row;
+    if (byId.has(row.id)) {
+      const tracks = event.rows.map((item) => byId.get(item.id)).filter((track): track is Track => !!track);
+      this.player.playTracks(tracks, row.id, this.playOrigin());
+      return;
+    }
     const track = this.catalog().find((item) => item.id === row.id);
     const title = track?.title || track?.name || row.name;
     const artist = track?.artist ?? '';

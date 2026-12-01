@@ -36,7 +36,8 @@ export class StatsView implements OnInit {
   private readonly catalog = inject(CatalogService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly openAudio = output<StatsRank>();
+  /** A song row: the parent plays it, queueing the rest of the ranking after it. */
+  readonly openAudio = output<{ row: StatsRank; rows: StatsRank[] }>();
   readonly openArtist = output<StatsRank>();
   readonly openTag = output<StatsRank>();
   readonly openPlaylist = output<StatsRank>();
@@ -156,7 +157,7 @@ export class StatsView implements OnInit {
 
   choose(row: StatsRank): void {
     if (this.kind() === 'audio') {
-      this.openAudio.emit(row);
+      this.openAudio.emit({ row, rows: this.ranks() });
       return;
     }
     if (this.kind() === 'artist') {

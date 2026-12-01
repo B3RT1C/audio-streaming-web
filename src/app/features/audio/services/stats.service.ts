@@ -5,11 +5,13 @@ import { map } from 'rxjs/operators';
 import { RuntimeConfigService } from '../../../core/runtime-config.service';
 import {
   normalizeStatsRanks,
+  normalizeStatsRecent,
   normalizeStatsSummary,
   normalizeStatsTimeline,
   StatsBucket,
   StatsKind,
   StatsRank,
+  StatsRecent,
   StatsSummary,
 } from '../models/stats';
 import { API_PATHS } from '../models/track';
@@ -44,6 +46,21 @@ export class StatsService {
             throw new Error('Respuesta de ranking no válida');
           }
           return tagType ? ranks.map((rank) => ({ ...rank, tagType })) : ranks;
+        }),
+      );
+  }
+
+  /** Distinct tracks with a counted play, most recent first (any device). */
+  recent(limit: number): Observable<StatsRecent[]> {
+    return this.http
+      .get<unknown>(this.url('/recent'), { params: new HttpParams().set('limit', String(limit)) })
+      .pipe(
+        map((body) => {
+          const rows = normalizeStatsRecent(body);
+          if (!rows) {
+            throw new Error('Respuesta de escuchas recientes no válida');
+          }
+          return rows;
         }),
       );
   }
