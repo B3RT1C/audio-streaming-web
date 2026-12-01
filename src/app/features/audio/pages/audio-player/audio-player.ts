@@ -855,9 +855,11 @@ export class AudioPlayer implements OnInit {
 
   playActivePlaylist(): void {
     const playlist = this.activePlaylist();
-    const tracks = this.playlistEntries()
-      .map((entry) => entry.track)
-      .filter((entry): entry is Track => entry != null);
+    const tracks = playableTracks(
+      this.playlistEntries()
+        .map((entry) => entry.track)
+        .filter((entry): entry is Track => entry != null),
+    );
     if (tracks.length === 0 || !playlist) {
       this.actionError.set('Esta lista no tiene canciones reproducibles.');
       return;

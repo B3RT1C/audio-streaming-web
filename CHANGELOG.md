@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.8
+
+- Archivar canciones en revisión: «Archivar» / «Quitar del archivo» en el menú de cada canción. Siguen en la biblioteca, marcadas, pero no entran en las colas al pulsar una canción, en «Aleatorio», en las estanterías de Inicio ni con el botón de reproducir de una playlist; la que se pulsa a propósito sí suena. Requiere backend 0.5.8.
+- Reproductor: el botón de detener pasa junto a los controles, y el volumen del reproductor ampliado se abre desde el altavoz. Los asas para reordenar una playlist solo salen al editarla. Las estanterías se pueden arrastrar con el ratón (directiva drag-scroll).
+
 ## 0.6.7
 
 - Volumen en el reproductor ampliado: deslizador, porcentaje y botón de silencio, sincronizados con la barra inferior y guardados en el navegador. Silenciar recuerda el nivel anterior y lo recupera al volver a activar el sonido. En iPhone/iPad no aparece, porque iOS no deja cambiar el volumen desde la web. En escritorio, el icono del altavoz de la barra también silencia.
