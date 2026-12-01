@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Track } from '../models/track';
 import { PLAY_QUEUE_STORAGE_KEY } from '../utils/play-event-queue';
 import { PLAYER_SESSION_STORAGE_KEY } from '../utils/player-session';
-import { PlayerService } from './player.service';
+import { detectVolumeSupport, PlayerService, VOLUME_BEFORE_MUTE_KEY, VOLUME_STORAGE_KEY } from './player.service';
 
 describe('PlayerService', () => {
   beforeEach(() => {
@@ -99,12 +99,42 @@ describe('PlayerService', () => {
     }
   });
 
+  it('mutes and unmutes back to the previous level, remembered in this browser', () => {
+    localStorage.removeItem(VOLUME_BEFORE_MUTE_KEY);
+    const service = TestBed.inject(PlayerService);
+    service.setVolume(0.4);
+    service.toggleMute();
+    expect(service.volume()).toBe(0);
+    expect(service.muted()).toBe(true);
+    expect(localStorage.getItem(VOLUME_STORAGE_KEY)).toBe('0');
+    service.toggleMute();
+    expect(service.volume()).toBe(0.4);
+    expect(service.muted()).toBe(false);
+    service.setVolume(0);
+    localStorage.removeItem(VOLUME_BEFORE_MUTE_KEY);
+    service.toggleMute();
+    expect(service.volume()).toBe(1);
+  });
+
+  it('detects platforms that ignore the volume (iOS)', () => {
+    const sticky = { volume: 1 } as HTMLMediaElement;
+    expect(detectVolumeSupport(() => sticky)).toBe(true);
+    const ios = {} as HTMLMediaElement;
+    Object.defineProperty(ios, 'volume', { get: () => 1, set: () => undefined });
+    expect(detectVolumeSupport(() => ios)).toBe(false);
+    expect(detectVolumeSupport(() => null)).toBe(true);
+  });
+
   it('remembers where the queue came from until the queue is replaced or cleared', () => {
     const service = TestBed.inject(PlayerService);
     service.bind(fakeAudio() as unknown as HTMLAudioElement);
     const chill = { kind: 'playlist' as const, id: 7, name: 'Chill' };
     service.playTracks(tracks, 1, undefined, chill);
     expect(service.queueSource()).toEqual(chill);
+    service.toggleShuffle();
+    service.next();
+    expect(service.queueSource()).toEqual(chill);
+    service.toggleShuffle();
     service.addToQueue({ ...tracks[0], id: 9 });
     service.playNext({ ...tracks[0], id: 8 });
     expect(service.queueSource()).toEqual(chill);
