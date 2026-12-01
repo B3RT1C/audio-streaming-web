@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.7
+
+- Volumen en el reproductor ampliado: deslizador, porcentaje y botón de silencio, sincronizados con la barra inferior y guardados en el navegador. Silenciar recuerda el nivel anterior y lo recupera al volver a activar el sonido. En iPhone/iPad no aparece, porque iOS no deja cambiar el volumen desde la web. En escritorio, el icono del altavoz de la barra también silencia.
+- «Reproduciendo desde» con colas guardadas antes de 0.6.6: no tenían origen y solo se veía «Reproduciendo». Ahora, si la cola restaurada es exactamente toda la biblioteca, se muestra «Biblioteca»; si no, se deja sin nombre en lugar de inventarlo. Cualquier cola nueva guarda su origen, también en aleatorio.
+- Aviso «Hay una versión nueva de la app · Recargar»: una pestaña que se deja abierta sigue ejecutando la versión con la que se cargó. Ahora comprueba cada 10 minutos, y al volver a la pestaña, si hay una versión desplegada más nueva.
+- Arreglado: con una cola larga en aleatorio, el panel de la cola aparecía vacío al abrir el reproductor (la lista virtual no se desplazaba hasta la canción actual).
+- La etiqueta larga de «Reproduciendo desde» ya no se monta sobre los iconos en el móvil.
+
 ## 0.6.6
 
 - «Reproduciendo desde»: la cola recuerda de dónde salió (playlist, artista, búsqueda, filtro, estantería de Inicio, ranking de Estadísticas o biblioteca). En el reproductor ampliado, en lugar de «Reproduciendo» se ve «REPRODUCIENDO DESDE PLAYLIST» y el nombre en negrita; al pulsarlo se cierra el reproductor y se abre esa vista.
