@@ -73,6 +73,23 @@ describe('PlayerBar', () => {
     expect(root.querySelector('.full')).not.toBeNull();
   });
 
+  it('keeps the shuffle label apart from the artist and opens that artist', () => {
+    const { fixture, player } = setup(true);
+    player.toggleShuffle();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const line = root.querySelector('.full-copy .byline') as HTMLElement;
+    expect(line.querySelector('.shuffle-flag')?.textContent).toContain('Aleatorio');
+    const artist = line.querySelector('.artist-link') as HTMLButtonElement;
+    expect(artist.textContent?.trim()).toBe('Ana');
+    const opened: string[] = [];
+    fixture.componentInstance.openArtist.subscribe((name) => opened.push(name));
+    artist.click();
+    fixture.detectChanges();
+    expect(opened).toEqual(['Ana']);
+    expect(player.fullView()).toBe(false);
+  });
+
   it('hides the full-player volume where the platform cannot change it', () => {
     const { fixture } = setup(false);
     expect((fixture.nativeElement as HTMLElement).querySelector('.full-volume')).toBeNull();

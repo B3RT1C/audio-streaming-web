@@ -122,6 +122,11 @@
         <p>Reproduciendo</p>
       }
       <div class="top-actions">
+      @if (queueHidden()) {
+        <button type="button" class="icon" aria-label="Mostrar cola" (click)="toggleQueue()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>
+        </button>
+      }
       <button type="button" class="icon sleep" [class.on]="player.sleepMode() !== 'off'" [attr.aria-pressed]="player.sleepMode() !== 'off'" [attr.aria-label]="'Temporizador: ' + sleepText()" [attr.title]="sleepText()" (click)="cycleSleep()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
         @if (sleepBadge(); as badge) {
@@ -138,13 +143,28 @@
         @if (player.current() && secondaryOf(player.current())) {
           <p class="alt" [attr.title]="secondaryOf(player.current())">{{ secondaryOf(player.current()) }}</p>
         }
-        <p [attr.title]="player.current() ? (subtitleOf(player.current()) || null) : null">
+        <p class="byline">
           @if (player.shuffle()) {
             <span class="shuffle-flag">Aleatorio</span>
           }
-          {{ player.current() ? (subtitleOf(player.current()) || 'Biblioteca') : 'Elige una canción' }}
+          @if (player.current(); as track) {
+            @if (track.artist?.trim(); as artist) {
+              <button type="button" class="artist-link" [attr.title]="artist" [attr.aria-label]="'Canciones de ' + artist" (click)="goToArtist(artist)">{{ artist }}</button>
+            }
+            @if (albumOf(track); as album) {
+              <span class="byline-album" [attr.title]="album">{{ album }}</span>
+            }
+            @if (!track.artist?.trim() && !albumOf(track)) {
+              <span>Biblioteca</span>
+            }
+          } @else {
+            <span>Elige una canción</span>
+          }
         </p>
       </div>
+      <button type="button" class="icon lists" aria-label="Listas de la canción" [disabled]="!player.current()" (click)="showLists()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h9.5A1.5 1.5 0 0 1 15 7v8.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15.5V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M5.5 9h6M5.5 12h4"/><path d="M18.5 13.5v7M15 17h7"/></svg>
+      </button>
       <button type="button" class="icon like" [class.on]="liked()" [attr.aria-pressed]="liked()" [attr.aria-label]="liked() ? 'Quitar de Me gusta' : 'Añadir a Me gusta'" [disabled]="!player.current() || likes.busy()" (click)="toggleLike()">
         @if (liked()) {
           <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
@@ -164,11 +184,11 @@
       <button type="button" class="icon" [class.on]="player.shuffle()" [attr.aria-pressed]="player.shuffle()" [attr.aria-label]="player.shuffleLabel()" (click)="player.toggleShuffle()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 7h4l12 10"/><path d="M16 21h5v-5"/><path d="M4 17h4L20 7"/></svg>
       </button>
-      <button type="button" class="icon" aria-label="Anterior" (click)="player.previous()">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
-      </button>
       <button type="button" class="icon" aria-label="Detener" [disabled]="!player.current()" (click)="player.stop()">
         <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg>
+      </button>
+      <button type="button" class="icon" aria-label="Anterior" (click)="player.previous()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
       </button>
       <button type="button" class="play-xl" [attr.aria-label]="player.playing() ? 'Pausar' : 'Reproducir'" (click)="player.toggle()">
         @if (player.playing()) {
@@ -180,19 +200,21 @@
       <button type="button" class="icon" aria-label="Siguiente" (click)="player.next()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z" class="solid"/></svg>
       </button>
+      @if (player.volumeSupported()) {
+        <div class="full-volume">
+          <button type="button" class="icon mute" [attr.aria-expanded]="volumeOpen()" [attr.aria-pressed]="player.muted()" [attr.aria-label]="volumeButtonLabel()" (click)="onVolumeButton($event)">
+            <ng-container *ngTemplateOutlet="speaker"></ng-container>
+          </button>
+        </div>
+      }
       <button type="button" class="icon" [class.on]="player.repeat() !== 'off'" [attr.aria-pressed]="player.repeat() !== 'off'" [attr.aria-label]="player.repeatLabel()" (click)="player.cycleRepeat()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
       </button>
     </div>
-    @if (player.volumeSupported()) {
-      <div class="full-volume" [class.open]="volumeOpen()">
-        <button type="button" class="icon mute" [attr.aria-expanded]="volumeOpen()" [attr.aria-pressed]="player.muted()" [attr.aria-label]="volumeButtonLabel()" (click)="onVolumeButton($event)">
-          <ng-container *ngTemplateOutlet="speaker"></ng-container>
-        </button>
-        @if (volumeOpen()) {
-          <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" [style.--fill]="volumePercent() + '%'" (input)="onVolume($event)">
-          <span class="volume-value" aria-hidden="true">{{ volumePercent() }}%</span>
-        }
+    @if (player.volumeSupported() && volumeOpen()) {
+      <div class="full-volume full-volume-bar">
+        <input type="range" min="0" max="1" step="0.02" [value]="player.volume()" aria-label="Volumen" [style.--fill]="volumePercent() + '%'" (input)="onVolume($event)">
+        <span class="volume-value" aria-hidden="true">{{ volumePercent() }}%</span>
       </div>
     }
     @if (player.error()) {
@@ -210,9 +232,14 @@
             <button type="button" class="queue-source" [attr.title]="sourceShort(source)" (click)="goToSource(source)">Siguiente desde: <strong>{{ sourceShort(source) }}</strong></button>
           }
         </div>
-        @if (player.queue().length > 1) {
-          <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
-        }
+        <div class="queue-actions">
+          @if (player.queue().length > 1) {
+            <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
+          }
+          <button type="button" class="queue-hide" aria-label="Ocultar cola" (click)="toggleQueue()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg>
+          </button>
+        </div>
       </div>
       @if (player.playOrder().length === 0) {
         <p class="queue-empty">La cola está vacía.</p>

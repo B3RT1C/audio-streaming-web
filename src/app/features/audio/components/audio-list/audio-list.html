@@ -56,6 +56,11 @@
               @if (thumbUrl(row.entry); as src) {
                 <img class="thumb" [src]="src" alt="" loading="lazy" decoding="async" (error)="thumbFailed(row.entry.audioId)" />
               }
+              @if (row.entry.track?.stored === false) {
+                <span class="off-server" title="No está en el servidor" aria-label="No está en el servidor">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v5H4zm0 8h16v5H4zM6 8h2.2v1.2H6zm0 8h2.2V17.2H6z"/><path d="M4.2 19.8 19.8 4.2l1.4 1.4L5.6 21.2z"/></svg>
+                </span>
+              }
             </span>
             <span class="meta">
               <span class="title" [attr.title]="row.entry.track ? titleOf(row.entry.track) : null">{{ row.entry.track ? titleOf(row.entry.track) : 'Canción no disponible' }}</span>
@@ -97,16 +102,18 @@
     <div class="sheet" role="menu">
       <p class="sheet-title" [attr.title]="entry.track ? titleOf(entry.track) : null">{{ entry.track ? titleOf(entry.track) : 'Canción' }}</p>
       @if (entry.track) {
-        <button type="button" role="menuitem" (click)="requestPlayNext(entry.track)">Reproducir a continuación</button>
-        <button type="button" role="menuitem" (click)="requestQueue(entry.track)">Añadir a la cola</button>
+        @if (entry.track.stored !== false) {
+          <button type="button" role="menuitem" (click)="requestPlayNext(entry.track)">Reproducir a continuación</button>
+          <button type="button" role="menuitem" (click)="requestQueue(entry.track)">Añadir a la cola</button>
+        }
         <button type="button" role="menuitem" [disabled]="!likes.ready() || likes.busy()" (click)="requestLike(entry.track)">{{ likes.isLiked(entry.audioId) ? 'Quitar de Me gusta' : 'Añadir a Me gusta' }}</button>
         <button type="button" role="menuitem" (click)="requestEdit(entry.track)">Editar</button>
-        <button type="button" role="menuitem" (click)="requestArchive(entry.track)">{{ entry.track.archived ? 'Quitar del archivo' : 'Archivar' }}</button>
+        <button type="button" role="menuitem" [attr.title]="entry.track.archived ? 'Vuelve a la lista normal' : 'La dejas en gris, pendiente de borrar o no'" (click)="requestArchive(entry.track)">{{ entry.track.archived ? 'Activar' : 'Desactivar' }}</button>
+        <button type="button" role="menuitem" [attr.aria-label]="'Listas de ' + titleOf(entry.track)" (click)="requestAdd(entry.track)">
+          Listas
+        </button>
       }
       @if (entry.track && mode() === 'library') {
-        <button type="button" role="menuitem" [attr.aria-label]="'Añadir ' + titleOf(entry.track) + ' a una lista'" (click)="requestAdd(entry.track)">
-          Añadir a una lista
-        </button>
         <button type="button" role="menuitem" class="danger" [attr.aria-label]="'Eliminar ' + titleOf(entry.track)" (click)="requestDelete(entry.track)">
           Borrar
         </button>
@@ -121,4 +128,27 @@
 }
 @if (queueNotice()) {
   <p class="queue-notice" role="status">{{ queueNotice() }}</p>
+}
+@if (pendingDelete(); as pending) {
+  <div class="dialog-backdrop" (click)="cancelDelete()">
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" (click)="$event.stopPropagation()">
+      <div class="dialog-header">
+        <h2 id="delete-title">{{ pending.kind === 'library' ? 'Borrar canción' : 'Quitar de la lista' }}</h2>
+        <p class="dialog-subtitle">{{ pending.title }}</p>
+      </div>
+      <div class="dialog-body">
+        <p class="hint">
+          @if (pending.kind === 'library') {
+            Se borra de la biblioteca y de todas las listas. El archivo desaparece.
+          } @else {
+            Se quita solo de esta lista. La canción sigue en la biblioteca.
+          }
+        </p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" (click)="cancelDelete()">Cancelar</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">{{ pending.kind === 'library' ? 'Sí, borrar' : 'Sí, quitar' }}</button>
+      </div>
+    </div>
+  </div>
 }

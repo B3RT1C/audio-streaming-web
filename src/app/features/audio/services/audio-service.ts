@@ -89,6 +89,19 @@ export class AudioService {
       );
   }
 
+  /** Notes a song that is not on the server yet. */
+  note(title: string, artist: string): Observable<Track> {
+    return this.http.post<unknown>(this.audiosUrl(), { title, artist: artist.trim() || null }).pipe(
+      map((body) => {
+        const track = normalizeTrack(body);
+        if (!track) {
+          throw new Error('Respuesta de canción no válida');
+        }
+        return track;
+      }),
+    );
+  }
+
   delete(id: number): Observable<void> {
     return this.http.delete<void>(`${this.audiosUrl()}/${id}`);
   }

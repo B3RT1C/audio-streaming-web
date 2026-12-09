@@ -59,6 +59,7 @@ describe('normalizeTrack', () => {
     expect(track?.artist).toBeNull();
     expect(trackSubtitle(track)).toBe('');
     expect(track?.archived).toBe(false);
+    expect(track?.stored).toBe(true);
   });
 
   it('keeps an archived flag and leaves archived songs out of a normal queue', () => {
@@ -67,6 +68,9 @@ describe('normalizeTrack', () => {
     expect(archived?.archived).toBe(true);
     expect(playableTracks([archived!, active!]).map((track) => track.id)).toEqual([5]);
     expect(playableTracks([archived!, active!], 4).map((track) => track.id)).toEqual([4, 5]);
+    const missing = normalizeTrack({ id: 6, name: 'c.mp3', stored: false });
+    expect(missing?.stored).toBe(false);
+    expect(playableTracks([missing!, active!]).map((track) => track.id)).toEqual([5]);
   });
 });
 

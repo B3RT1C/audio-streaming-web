@@ -29,6 +29,8 @@ export interface Track {
   truePeakDb?: number | null;
   /** Kept in the library, shown dimmed, and left out of shuffle while under review. */
   archived?: boolean;
+  /** False when the song is only a note and its file is not on the server. */
+  stored?: boolean;
 }
 
 /**
@@ -104,12 +106,13 @@ export function normalizeTrack(raw: unknown): Track | null {
     loudnessLufs: asNumber(raw['loudnessLufs']),
     truePeakDb: asNumber(raw['truePeakDb']),
     archived: raw['archived'] === true,
+    stored: raw['stored'] !== false,
   };
 }
 
 /** Songs under review stay out of shuffle and of a list queue, unless one was opened on purpose. */
 export function playableTracks(tracks: readonly Track[], keepId?: number): Track[] {
-  return tracks.filter((track) => track.archived !== true || track.id === keepId);
+  return tracks.filter((track) => track.id === keepId || (track.archived !== true && track.stored !== false));
 }
 
 export function trackTitle(track: Track | null | undefined): string {
@@ -162,14 +165,20 @@ function foldTag(value: string | null | undefined): string {
     .toLocaleLowerCase();
 }
 
+export function trackShownAlbum(track: Track | null | undefined): string {
+  const album = trackAlbum(track);
+  if (!album || foldTag(album) === foldTag(track?.title)) {
+    return '';
+  }
+  return album;
+}
+
 export function trackSubtitle(track: Track | null | undefined): string {
   if (!track) {
     return '';
   }
   const artist = track.artist?.trim() ?? '';
-  const rawAlbum = trackAlbum(track);
-  // A single's album is usually its own title: showing it twice adds nothing.
-  const album = foldTag(rawAlbum) === foldTag(track.title) ? '' : rawAlbum;
+  const album = trackShownAlbum(track);
   if (artist && album) {
     return `${artist} · ${album}`;
   }

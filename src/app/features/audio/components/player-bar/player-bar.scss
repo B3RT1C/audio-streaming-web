@@ -264,7 +264,8 @@ svg {
     min-width: 0;
   }
 
-  .like {
+  .like,
+  .lists {
     flex: none;
   }
 }
@@ -433,6 +434,46 @@ svg {
     color: #9a9aa3;
     font-size: 0.95rem;
   }
+
+  .byline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.7rem;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    white-space: normal;
+  }
+
+  .shuffle-flag {
+    margin-right: 0;
+  }
+
+  .artist-link {
+    max-width: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+  }
+
+  .byline-album {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .seek {
@@ -469,16 +510,27 @@ svg {
 }
 
 .transport-lg {
-  margin: 0.2rem 0 0.6rem;
-  justify-content: space-between;
+  margin: 0.2rem 0 0.35rem;
+  justify-content: center;
+  gap: 0.15rem;
+
+  .full-volume {
+    margin: 0;
+    flex: 0 0 auto;
+  }
+}
+
+.full-volume-bar {
+  justify-content: center;
+  width: min(16rem, 100%);
+  margin: 0 auto 0.45rem;
 }
 
 .full-volume {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  margin: -0.1rem 0 0.6rem;
+  justify-content: flex-end;
+  gap: 0.35rem;
   color: var(--text-muted);
 
   .mute {
@@ -517,6 +569,45 @@ svg {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+}
+
+.queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+}
+
+.queue .queue-hide {
+  flex: none;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-muted);
+
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &:hover {
+    color: #fff;
+    background: #1c1c20;
+  }
+}
+
+:host.queue-hidden .queue {
+  display: none;
 }
 
 .queue .queue-clear {
@@ -756,6 +847,10 @@ svg {
   }
 
   /* «Reproduciendo» on a wide screen: art and controls on the left, the queue as a side panel. */
+  :host.queue-hidden .full {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .full {
     left: var(--side-w);
     bottom: 0;
