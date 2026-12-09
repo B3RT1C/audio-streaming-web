@@ -5,7 +5,12 @@
   (drop)="onDrop($event)"
 >
   <aside class="sidebar" (click)="onNavClick($event)">
-    <p class="brand">Música</p>
+    <div class="brand-row">
+      <p class="brand">Música</p>
+      <button type="button" class="nav-toggle" aria-label="Ocultar menú" (click)="toggleNav()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>
+      </button>
+    </div>
     <nav class="side-nav" aria-label="Secciones">
       <button type="button" [class.active]="section() === 'home' && !activePlaylist()" (click)="showLibrary()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zm5 0h3v14H9zm5.3.6 2.9-.8 3.6 13.5-2.9.8z"/></svg><span>Biblioteca</span></button>
       <button type="button" [class.active]="section() === 'search'" (click)="showSection('search')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l3.9 3.9-1.4 1.4-3.9-3.9A6.5 6.5 0 1 1 10.5 4zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg><span>Buscar</span></button>
@@ -32,14 +37,12 @@
         </button>
       }
     </div>
-    <form class="new-playlist" (submit)="createPlaylist($event)">
-      <label>
-        <span class="visually-hidden">Nombre de la lista</span>
-        <input type="text" [value]="newPlaylistName()" maxlength="80" placeholder="Nueva lista" (input)="onNewPlaylistName($event)">
-      </label>
-      <button type="submit" class="btn btn-primary" [disabled]="creatingPlaylist() || !newPlaylistName().trim()">Crear</button>
-    </form>
   </aside>
+  @if (navHidden()) {
+    <button type="button" class="nav-show" aria-label="Mostrar menú" (click)="toggleNav()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg>
+    </button>
+  }
 
   <div class="stage" [class.dropping]="isDragging()">
     @if (actionError()) {
@@ -173,7 +176,7 @@
               }
             </div>
           } @else {
-            <p class="hint">Escribe para buscar en tus {{ catalog().length }} canciones, artistas y playlists. Para filtrar por género, año o etiquetas usa «Filtros» en Biblioteca.</p>
+            <p class="hint">Escribe para buscar en tus {{ catalog().length }} canciones y, si están configurados, en Spotify, YouTube y SoundCloud. Para filtrar por género, año o etiquetas usa «Filtros» en Biblioteca.</p>
           }
         } @else {
           @if (searchPlaylistHits().length) {
@@ -215,6 +218,35 @@
             (delete)="deleteTrack($event)"
             (tagSelected)="applyTag($event)"
           ></app-audio-list>
+          @if (searchText().trim().length >= 2) {
+            <h2 class="group-title">Spotify, YouTube y SoundCloud</h2>
+            @if (externalLoading()) {
+              <p class="hint">Buscando fuera de la biblioteca…</p>
+            }
+            @if (externalNote()) {
+              <p class="hint">{{ externalNote() }}</p>
+            }
+            @if (!externalLoading() && externalHits().length === 0 && !externalNote()) {
+              <p class="hint">Nada fuera de la biblioteca.</p>
+            }
+            <ul class="catalog external">
+              @for (item of externalHits(); track item.source + item.url) {
+                <li>
+                  <div class="catalog-main static">
+                    <span class="art" [style.background]="cover(item.title).background" aria-hidden="true">{{ cover(item.title).initials }}</span>
+                    <span class="meta">
+                      <span class="title" [attr.title]="item.title">{{ item.title }}</span>
+                      <span class="sub">{{ sourceLabel(item.source) }}{{ item.artist ? ' · ' + item.artist : '' }}</span>
+                    </span>
+                  </div>
+                  <div class="row-actions">
+                    <button type="button" class="text-action" (click)="openExternal(item)">Escuchar</button>
+                    <button type="button" class="text-action" (click)="noteExternal(item)">Apuntar</button>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
         }
       </section>
     } @else if (section() === 'playlists') {
@@ -228,6 +260,13 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
           </button>
         </header>
+        <form class="new-playlist" (submit)="createPlaylist($event)">
+          <label>
+            <span class="visually-hidden">Nombre de la lista</span>
+            <input type="text" [value]="newPlaylistName()" maxlength="80" placeholder="Nueva lista" (input)="onNewPlaylistName($event)">
+          </label>
+          <button type="submit" class="btn btn-primary" [disabled]="creatingPlaylist() || !newPlaylistName().trim()">Crear</button>
+        </form>
         <app-filter-panel
           mode="catalog"
           [catalog]="playlistFilters()"
@@ -264,13 +303,6 @@
             }
           </div>
         }
-        <form class="new-playlist mobile-create" (submit)="createPlaylist($event)">
-          <label>
-            <span class="visually-hidden">Nombre de la lista</span>
-            <input type="text" [value]="newPlaylistName()" maxlength="80" placeholder="Nueva lista" (input)="onNewPlaylistName($event)">
-          </label>
-          <button type="submit" class="btn btn-primary" [disabled]="creatingPlaylist() || !newPlaylistName().trim()">Crear</button>
-        </form>
       </section>
     } @else if (section() === 'artists') {
       <section class="view">
@@ -316,12 +348,50 @@
                     }
                   </div>
                 }
-                <button
-                  type="button"
-                  class="text-action"
-                  [attr.aria-label]="'Editar etiquetas de ' + artist.name"
-                  (click)="editArtist(artist)"
-                >Etiquetas</button>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="text-action"
+                    [class.on]="releaseArtist() === artist.name"
+                    [attr.aria-label]="'Novedades de ' + artist.name"
+                    (click)="showReleases(artist.name)"
+                  >Novedades</button>
+                  <button
+                    type="button"
+                    class="text-action"
+                    [attr.aria-label]="'Editar etiquetas de ' + artist.name"
+                    (click)="editArtist(artist)"
+                  >Etiquetas</button>
+                </div>
+                @if (releaseArtist() === artist.name) {
+                  <div class="release-panel">
+                    @if (releasesLoading()) {
+                      <p class="hint">Buscando lanzamientos…</p>
+                    }
+                    @if (releasesNote()) {
+                      <p class="hint">{{ releasesNote() }}</p>
+                    }
+                    @if (!releasesLoading() && releases().length === 0) {
+                      <p class="hint">No hay novedades para este artista.</p>
+                    }
+                    <ul class="catalog external">
+                      @for (item of releases(); track item.source + item.url) {
+                        <li>
+                          <div class="catalog-main static">
+                            <span class="meta">
+                              <span class="title">{{ item.title }}</span>
+                              <span class="sub">{{ sourceLabel(item.source) }}{{ item.releasedAt ? ' · ' + item.releasedAt : '' }}</span>
+                            </span>
+                          </div>
+                          <div class="row-actions">
+                            <button type="button" class="text-action" (click)="openExternal(item)">Escuchar</button>
+                            <button type="button" class="text-action" (click)="noteExternal(item)">Apuntar</button>
+                          </div>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
               </li>
             }
           </ul>
@@ -365,6 +435,10 @@
           <button type="button" class="more-item" (click)="showSection('tags')">
             <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12.4 21.6a1.5 1.5 0 0 1-2.1 0L3 14.3V4.5A1.5 1.5 0 0 1 4.5 3h9.8l6.3 6.3a1.5 1.5 0 0 1 0 2.1zM7.2 8.2a1.3 1.3 0 1 0-1.3-1.3 1.3 1.3 0 0 0 1.3 1.3z"/></svg></span>
             <span class="more-copy"><span class="more-title">Etiquetas</span><span class="more-sub">Géneros, idiomas y tus etiquetas</span></span>
+          </button>
+          <button type="button" class="more-item" (click)="openNote()">
+            <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v5H4zm0 8h16v5H4zM6 8h2.2v1.2H6zm0 8h2.2V17.2H6z"/><path d="M4.2 19.8 19.8 4.2l1.4 1.4L5.6 21.2z"/></svg></span>
+            <span class="more-copy"><span class="more-title">Apuntar canción</span><span class="more-sub">Sin archivo, marcada como que no está en el servidor</span></span>
           </button>
           <button type="button" class="more-item" [disabled]="uploading()" (click)="openFilePicker()">
             <span class="more-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></span>
@@ -433,6 +507,7 @@
           </div>
           <div class="top-actions">
             <button type="button" class="btn btn-ghost shuffle-play" [disabled]="libraryTracks().length === 0" (click)="playFilteredRandom()">Aleatorio</button>
+            <button type="button" class="btn btn-ghost" (click)="openNote()">Apuntar</button>
             <button type="button" class="plus" aria-label="Subir música" [disabled]="uploading()" (click)="openFilePicker()">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
             </button>
@@ -473,10 +548,20 @@
               </div>
             }
             @if (homeRecent().length) {
-              <h2 class="group-title">Escuchado hace poco</h2>
-              <div class="hit-row">
+              <div class="shelf-head">
+                <h2 class="group-title">Escuchado hace poco</h2>
+                <div class="shelf-nav">
+                  <button type="button" aria-label="Anteriores de Escuchado hace poco" [disabled]="!canScrollShelf(recentShelf, -1)" (click)="scrollShelf(recentShelf, -1)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+                  </button>
+                  <button type="button" aria-label="Siguientes de Escuchado hace poco" [disabled]="!canScrollShelf(recentShelf, 1)" (click)="scrollShelf(recentShelf, 1)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 7.4 10 6l6 6-6 6-1.4-1.4L13.2 12z"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="hit-row" #recentShelf (scroll)="noteShelfScroll()">
                 @for (track of homeRecent(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -485,10 +570,20 @@
               </div>
             }
             @if (homeMostPlayed().length) {
-              <h2 class="group-title">Lo que más escuchas</h2>
-              <div class="hit-row">
+              <div class="shelf-head">
+                <h2 class="group-title">Lo que más escuchas</h2>
+                <div class="shelf-nav">
+                  <button type="button" aria-label="Anteriores de Lo que más escuchas" [disabled]="!canScrollShelf(topShelf, -1)" (click)="scrollShelf(topShelf, -1)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+                  </button>
+                  <button type="button" aria-label="Siguientes de Lo que más escuchas" [disabled]="!canScrollShelf(topShelf, 1)" (click)="scrollShelf(topShelf, 1)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 7.4 10 6l6 6-6 6-1.4-1.4L13.2 12z"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="hit-row" #topShelf (scroll)="noteShelfScroll()">
                 @for (track of homeMostPlayed(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -500,7 +595,7 @@
               <h2 class="group-title">Añadido recientemente</h2>
               <div class="hit-row">
                 @for (track of homeAdded(); track track.id) {
-                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
+                  <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
                     <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
@@ -578,7 +673,7 @@
     <button type="button" class="btn btn-primary" (click)="updates.reload()">Recargar</button>
   </div>
 }
-<app-player-bar (openSource)="openQueueSource($event)"></app-player-bar>
+<app-player-bar (openSource)="openQueueSource($event)" (openArtist)="searchArtist($event)" (openLists)="openCurrentLists()"></app-player-bar>
 
 <input
   #fileInput
@@ -626,11 +721,39 @@
   ></app-tags-dialog>
 }
 
+@if (noting()) {
+  <div class="dialog-backdrop" (click)="closeNote()">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="note-title" (click)="$event.stopPropagation()">
+      <header class="dialog-header">
+        <h2 id="note-title">Apuntar canción</h2>
+        <p class="dialog-subtitle">Se guarda en la biblioteca sin archivo y se marca como que no está en el servidor.</p>
+      </header>
+      <div class="dialog-body">
+        <label class="field">
+          <span>Título</span>
+          <input [value]="noteTitle()" (input)="noteTitle.set($any($event.target).value)" placeholder="Nombre de la canción" />
+        </label>
+        <label class="field">
+          <span>Artista</span>
+          <input [value]="noteArtist()" (input)="noteArtist.set($any($event.target).value)" placeholder="Opcional" />
+        </label>
+      </div>
+      <footer class="dialog-actions">
+        <button type="button" class="btn btn-ghost" [disabled]="notingBusy()" (click)="closeNote()">Cancelar</button>
+        <button type="button" class="btn" [disabled]="notingBusy() || !noteTitle().trim()" (click)="saveNote()">Añadir</button>
+      </footer>
+    </div>
+  </div>
+}
+
 @if (addingTrack(); as track) {
   <app-playlist-picker
     [track]="track"
     [playlists]="playlists()"
-    (picked)="addTrackToPlaylist($event)"
+    [memberIds]="trackPlaylistIds()"
+    [loading]="trackPlaylistsLoading()"
+    [busyId]="playlistToggleBusy()"
+    (toggled)="toggleTrackPlaylist($event)"
     (closed)="addingTrack.set(null)"
   ></app-playlist-picker>
 }

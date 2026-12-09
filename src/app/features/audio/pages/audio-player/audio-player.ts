@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap } from 'rxjs/operators';
 import { AudioList } from '../../components/audio-list/audio-list';
@@ -32,6 +32,7 @@ import {
 import { StatsRank } from '../../models/stats';
 import { AudioService } from '../../services/audio-service';
 import { CatalogService } from '../../services/catalog-service';
+import { DiscoverItem, DiscoverService, discoverNote, sourceLabel } from '../../services/discover.service';
 import { StatsService } from '../../services/stats.service';
 import { PlayerService } from '../../services/player.service';
 import { PlaylistService } from '../../services/playlist-service';
@@ -54,7 +55,7 @@ import {
   searchTracks,
 } from '../../utils/quick-search';
 import { PlaybackResolver } from '../../services/playback-resolver';
-import { LikesService } from '../../services/likes.service';
+import { LikesService, LIKES_PLAYLIST_NAME } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
 import { inferLibrarySource, QueueSource } from '../../utils/queue-source';
@@ -93,13 +94,18 @@ interface TagEditTarget {
   imports: [AudioList, DragScroll, UploadDialog, MetadataDialog, PlaylistPicker, PlayerBar, TagsDialog, FilterPanel, FacetSearch, TagTypesView, StatsView],
   templateUrl: './audio-player.html',
   styleUrl: './audio-player.scss',
+  host: {
+    '[class.nav-hidden]': 'navHidden()',
+  },
 })
 export class AudioPlayer implements OnInit {
   private readonly audioService = inject(AudioService);
   private readonly playlistService = inject(PlaylistService);
   private readonly catalogService = inject(CatalogService);
+  private readonly discoverService = inject(DiscoverService);
   private readonly destroyRef = inject(DestroyRef);
   readonly player = inject(PlayerService);
+  readonly navHidden = signal(readNavHidden());
   private readonly resolver = inject(PlaybackResolver);
   private readonly likes = inject(LikesService);
   /** Playlist cover ids that 404'd (first song has no embedded art). */
@@ -208,6 +214,30 @@ export class AudioPlayer implements OnInit {
     this.player.setLoudness({ ...DEFAULT_LOUDNESS });
   }
 
+  private readonly shelfScroll = signal(0);
+
+  @HostListener('window:resize')
+  noteShelfScroll(): void {
+    this.shelfScroll.update((n) => n + 1);
+  }
+
+  canScrollShelf(row: HTMLElement | undefined, direction: -1 | 1): boolean {
+    this.shelfScroll();
+    if (!row) {
+      return false;
+    }
+    const max = row.scrollWidth - row.clientWidth;
+    if (max <= 2) {
+      return false;
+    }
+    return direction < 0 ? row.scrollLeft > 2 : row.scrollLeft < max - 2;
+  }
+
+  scrollShelf(row: HTMLElement, direction: -1 | 1): void {
+    const amount = Math.max(row.clientWidth * 0.8, 160);
+    row.scrollBy({ left: direction * amount, behavior: 'smooth' });
+  }
+
   toggleHome(): void {
     const hidden = !this.homeHidden();
     this.homeHidden.set(hidden);
@@ -215,6 +245,9 @@ export class AudioPlayer implements OnInit {
   }
 
   playShelf(tracks: Track[], track: Track, shelf = 'Inicio'): void {
+    if (this.refuseIfMissing(track)) {
+      return;
+    }
     this.player.playTracks(playableTracks(tracks, track.id), track.id, this.playOrigin(), { kind: 'home', name: shelf });
   }
 
@@ -281,11 +314,18 @@ export class AudioPlayer implements OnInit {
   readonly uploadStatus = signal('');
   readonly isDragging = signal(false);
   readonly uploadDrafts = signal<UploadDraft[] | null>(null);
+  readonly noting = signal(false);
+  readonly noteTitle = signal('');
+  readonly noteArtist = signal('');
+  readonly notingBusy = signal(false);
   readonly editing = signal<Track | null>(null);
   readonly savingMeta = signal(false);
   readonly editingTags = signal<TagEditTarget | null>(null);
   readonly savingTags = signal(false);
   readonly addingTrack = signal<Track | null>(null);
+  readonly trackPlaylistIds = signal<ReadonlySet<number>>(new Set());
+  readonly trackPlaylistsLoading = signal(false);
+  readonly playlistToggleBusy = signal<number | null>(null);
   readonly newPlaylistName = signal('');
   readonly creatingPlaylist = signal(false);
   readonly renaming = signal(false);
@@ -378,6 +418,7 @@ export class AudioPlayer implements OnInit {
 
   onSearchText(event: Event): void {
     this.searchText.set((event.target as HTMLInputElement).value);
+    this.scheduleExternalSearch();
   }
 
   rememberSearch(): void {
@@ -389,11 +430,121 @@ export class AudioPlayer implements OnInit {
   useRecentSearch(query: string): void {
     this.searchText.set(query);
     this.rememberSearch();
+    this.scheduleExternalSearch();
   }
 
   clearRecentSearches(): void {
     this.recentSearches.set([]);
     saveRecentSearches([]);
+  }
+
+  readonly sourceLabel = sourceLabel;
+  readonly externalHits = signal<DiscoverItem[]>([]);
+  readonly externalLoading = signal(false);
+  readonly externalNote = signal('');
+  readonly releaseArtist = signal('');
+  readonly releases = signal<DiscoverItem[]>([]);
+  readonly releasesLoading = signal(false);
+  readonly releasesNote = signal('');
+  private externalTimer: ReturnType<typeof setTimeout> | null = null;
+  private externalSeq = 0;
+
+  private scheduleExternalSearch(): void {
+    if (this.externalTimer != null) {
+      clearTimeout(this.externalTimer);
+    }
+    const query = this.searchText().trim();
+    if (query.length < 2) {
+      this.externalHits.set([]);
+      this.externalNote.set('');
+      this.externalLoading.set(false);
+      return;
+    }
+    this.externalLoading.set(true);
+    this.externalTimer = setTimeout(() => this.loadExternal(query), 400);
+  }
+
+  private loadExternal(query: string): void {
+    const seq = ++this.externalSeq;
+    this.discoverService
+      .search(query)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (body) => {
+          if (seq !== this.externalSeq) {
+            return;
+          }
+          this.externalHits.set(body.items.filter((item) => item.title && item.url));
+          this.externalNote.set(discoverNote(body));
+          this.externalLoading.set(false);
+        },
+        error: () => {
+          if (seq !== this.externalSeq) {
+            return;
+          }
+          this.externalHits.set([]);
+          this.externalNote.set('No se ha podido buscar fuera de la biblioteca.');
+          this.externalLoading.set(false);
+        },
+      });
+  }
+
+  openExternal(item: DiscoverItem): void {
+    if (!item.url) {
+      return;
+    }
+    window.open(item.url, '_blank', 'noopener');
+  }
+
+  noteExternal(item: DiscoverItem): void {
+    const title = item.title.trim();
+    if (!title) {
+      return;
+    }
+    this.audioService
+      .note(title, item.artist)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.actionError.set('');
+          this.uploadMessage.set('Canción apuntada. El archivo no está en el servidor.');
+          this.loadCatalog();
+        },
+        error: (err: unknown) => this.actionError.set(toUserMessage('upload', err)),
+      });
+  }
+
+  showReleases(name: string): void {
+    if (this.releaseArtist() === name) {
+      this.releaseArtist.set('');
+      this.releases.set([]);
+      return;
+    }
+    this.releaseArtist.set(name);
+    this.releases.set([]);
+    this.releasesNote.set('');
+    this.releasesLoading.set(true);
+    this.discoverService
+      .releases(name)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (body) => {
+          if (this.releaseArtist() !== name) {
+            return;
+          }
+          this.releases.set(body.items.filter((item) => item.title && item.url));
+          this.releasesNote.set(discoverNote(body));
+          this.releasesLoading.set(false);
+        },
+        error: () => {
+          if (this.releaseArtist() !== name) {
+            return;
+          }
+          this.releases.set([]);
+          this.releasesNote.set('No se han podido consultar las novedades.');
+          this.releasesLoading.set(false);
+        },
+      });
   }
 
   openSearchArtist(name: string): void {
@@ -444,11 +595,50 @@ export class AudioPlayer implements OnInit {
         });
       }
     });
+    effect(() => {
+      this.homeRecent().length;
+      this.homeMostPlayed().length;
+      queueMicrotask(() => requestAnimationFrame(() => this.noteShelfScroll()));
+    });
     // Refresh the server-backed shelves when «Inicio» is shown (at most once a minute).
     effect(() => {
       if (this.section() === 'home') {
         untracked(() => this.refreshServerShelves());
       }
+    });
+    effect(() => {
+      const track = this.addingTrack();
+      if (!track) {
+        untracked(() => {
+          this.trackPlaylistIds.set(new Set());
+          this.trackPlaylistsLoading.set(false);
+          this.playlistToggleBusy.set(null);
+        });
+        return;
+      }
+      const id = track.id;
+      untracked(() => {
+        this.trackPlaylistsLoading.set(true);
+        this.playlistService
+          .idsContaining(id)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: (ids) => {
+              if (this.addingTrack()?.id !== id) {
+                return;
+              }
+              this.trackPlaylistIds.set(new Set(ids));
+              this.trackPlaylistsLoading.set(false);
+            },
+            error: () => {
+              if (this.addingTrack()?.id !== id) {
+                return;
+              }
+              this.trackPlaylistsLoading.set(false);
+              this.actionError.set('No se pudieron cargar las listas de la canción');
+            },
+          });
+      });
     });
     // A heart in the player changes "Me gusta": refresh the playlist counts.
     effect(() => {
@@ -461,6 +651,16 @@ export class AudioPlayer implements OnInit {
       window.clearTimeout(this.playlistTimer);
       window.clearTimeout(this.artistTimer);
     });
+  }
+
+  toggleNav(): void {
+    const hidden = !this.navHidden();
+    this.navHidden.set(hidden);
+    try {
+      localStorage.setItem(NAV_HIDDEN_KEY, hidden ? '1' : '0');
+    } catch {
+      // The preference stays for this visit when storage is blocked.
+    }
   }
 
   ngOnInit(): void {
@@ -662,6 +862,14 @@ export class AudioPlayer implements OnInit {
     this.addLibraryTag(name, 'playlistTags');
   }
 
+  openCurrentLists(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.addingTrack.set(track);
+  }
+
   searchArtist(name: string): void {
     const artist = name.trim();
     if (!artist) {
@@ -834,6 +1042,9 @@ export class AudioPlayer implements OnInit {
   }
 
   playVisible(track: Track): void {
+    if (this.refuseIfMissing(track)) {
+      return;
+    }
     const source = this.activePlaylist()
       ? this.playlistEntries()
       : this.section() === 'search'
@@ -979,25 +1190,47 @@ export class AudioPlayer implements OnInit {
       });
   }
 
-  addTrackToPlaylist(playlist: Playlist): void {
+  toggleTrackPlaylist(playlist: Playlist): void {
     const track = this.addingTrack();
-    if (!track) {
+    if (!track || this.playlistToggleBusy() != null) {
       return;
     }
-    this.playlistService
-      .addItem(playlist.id, track.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: () => {
-          this.addingTrack.set(null);
-          this.actionError.set('');
-          this.reloadPlaylists();
-          if (this.activePlaylist()?.id === playlist.id) {
-            this.openPlaylist(playlist.id);
-          }
-        },
-        error: (err: unknown) => this.actionError.set(toUserMessage('playlist', err)),
+    const remove = this.trackPlaylistIds().has(playlist.id);
+    this.playlistToggleBusy.set(playlist.id);
+    const done = (): void => {
+      this.trackPlaylistIds.update((ids) => {
+        const next = new Set(ids);
+        if (remove) {
+          next.delete(playlist.id);
+        } else {
+          next.add(playlist.id);
+        }
+        return next;
       });
+      this.playlistToggleBusy.set(null);
+      if (playlist.name === LIKES_PLAYLIST_NAME) {
+        this.likes.note(track.id, !remove);
+      }
+      this.reloadPlaylists();
+      if (this.activePlaylist()?.id === playlist.id) {
+        this.openPlaylist(playlist.id);
+      }
+    };
+    const failed = (err: unknown): void => {
+      this.playlistToggleBusy.set(null);
+      this.actionError.set(toUserMessage('playlist', err));
+    };
+    if (remove) {
+      this.playlistService.removeItem(playlist.id, track.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: done,
+        error: failed,
+      });
+    } else {
+      this.playlistService.addItem(playlist.id, track.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: done,
+        error: failed,
+      });
+    }
   }
 
   saveMetadata(edit: TrackEdit): void {
@@ -1209,6 +1442,50 @@ export class AudioPlayer implements OnInit {
       // 201 is only { message } and has no id, so the new track comes from a fresh list.
       this.refreshLibrary();
     }
+  }
+
+  openNote(): void {
+    this.noteTitle.set('');
+    this.noteArtist.set('');
+    this.noting.set(true);
+  }
+
+  closeNote(): void {
+    if (!this.notingBusy()) {
+      this.noting.set(false);
+    }
+  }
+
+  saveNote(): void {
+    const title = this.noteTitle().trim();
+    if (!title || this.notingBusy()) {
+      return;
+    }
+    this.notingBusy.set(true);
+    this.audioService
+      .note(title, this.noteArtist())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.notingBusy.set(false);
+          this.noting.set(false);
+          this.actionError.set('');
+          this.uploadMessage.set('Canción apuntada. El archivo no está en el servidor.');
+          this.loadCatalog();
+        },
+        error: (err: unknown) => {
+          this.notingBusy.set(false);
+          this.actionError.set(toUserMessage('upload', err));
+        },
+      });
+  }
+
+  private refuseIfMissing(track: Track): boolean {
+    if (track.stored !== false) {
+      return false;
+    }
+    this.actionError.set('Esta canción no está en el servidor');
+    return true;
   }
 
   private uploadOne(draft: UploadDraft, index: number, total: number): Promise<void> {
@@ -1674,4 +1951,14 @@ export function sortArtists<T extends { name: string }>(artists: readonly T[]): 
     }
     return ARTIST_COLLATOR.compare(left, right) || ARTIST_COLLATOR.compare(a.name, b.name);
   });
+}
+
+const NAV_HIDDEN_KEY = 'audio-nav-hidden';
+
+function readNavHidden(): boolean {
+  try {
+    return localStorage.getItem(NAV_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
 }

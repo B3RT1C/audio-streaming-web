@@ -214,16 +214,44 @@ export class AudioList {
     this.menuId.set(null);
   }
 
+  readonly pendingDelete = signal<{ kind: 'library' | 'playlist'; audioId: number; title: string; track: Track | null } | null>(null);
+
   requestDelete(track: Track): void {
     this.closeMenu();
-    if (confirm(`¿Eliminar "${trackTitle(track)}" de la biblioteca?`)) {
-      this.delete.emit(track);
-    }
+    this.pendingDelete.set({
+      kind: 'library',
+      audioId: track.id,
+      title: trackTitle(track),
+      track,
+    });
   }
 
   requestRemove(audioId: number): void {
     this.closeMenu();
-    this.remove.emit(audioId);
+    const track = this.entries().find((entry) => entry.audioId === audioId)?.track ?? null;
+    this.pendingDelete.set({
+      kind: 'playlist',
+      audioId,
+      title: track ? trackTitle(track) : 'esta canción',
+      track,
+    });
+  }
+
+  cancelDelete(): void {
+    this.pendingDelete.set(null);
+  }
+
+  confirmDelete(): void {
+    const pending = this.pendingDelete();
+    this.pendingDelete.set(null);
+    if (!pending) {
+      return;
+    }
+    if (pending.kind === 'library' && pending.track) {
+      this.delete.emit(pending.track);
+      return;
+    }
+    this.remove.emit(pending.audioId);
   }
 
   requestEdit(track: Track): void {

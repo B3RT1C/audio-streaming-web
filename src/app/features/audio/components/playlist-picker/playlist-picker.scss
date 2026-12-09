@@ -21,7 +21,9 @@
   gap: 0.35rem;
 
   button {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
     width: 100%;
     min-width: 0;
     max-width: 100%;
@@ -31,8 +33,29 @@
     border-radius: 12px;
     min-height: 2.75rem;
     padding: 0.55rem 0.8rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    cursor: pointer;
+
+    &.on {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
   }
+}
+
+.mark {
+  flex: none;
+  width: 1.1rem;
+  color: var(--accent);
+  font-weight: 750;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

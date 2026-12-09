@@ -1,7 +1,7 @@
 <div class="dialog-backdrop" (click)="onBackdrop($event)">
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="picker-title" (click)="$event.stopPropagation()">
     <header class="dialog-header">
-      <h2 id="picker-title">Añadir a una lista</h2>
+      <h2 id="picker-title">Listas</h2>
       <p class="dialog-subtitle" [attr.title]="titleOf(track()) + (secondaryOf(track()) ? ' · ' + secondaryOf(track()) : '')">
         {{ titleOf(track()) }}
         @if (secondaryOf(track())) {
@@ -10,13 +10,25 @@
       </p>
     </header>
     <div class="dialog-body">
-      @if (playlists().length === 0) {
+      @if (loading()) {
+        <p class="hint">Cargando listas…</p>
+      } @else if (playlists().length === 0) {
         <p class="hint">Todavía no hay listas. Crea una en la barra de listas.</p>
       } @else {
         <ul class="choices">
           @for (playlist of playlists(); track playlist.id) {
             <li>
-              <button type="button" [attr.title]="playlist.name" (click)="picked.emit(playlist)">{{ playlist.name }}</button>
+              <button
+                type="button"
+                [class.on]="isMember(playlist.id)"
+                [attr.aria-pressed]="isMember(playlist.id)"
+                [attr.title]="playlist.name"
+                [disabled]="busyId() != null"
+                (click)="toggled.emit(playlist)"
+              >
+                <span class="mark" aria-hidden="true">{{ isMember(playlist.id) ? '✓' : '' }}</span>
+                <span class="name">{{ playlist.name }}</span>
+              </button>
             </li>
           }
         </ul>

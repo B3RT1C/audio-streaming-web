@@ -92,6 +92,25 @@
   }
 }
 
+.off-server {
+  position: absolute;
+  right: 0.15rem;
+  bottom: 0.15rem;
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  background: #111;
+  color: #fff;
+
+  svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: currentColor;
+  }
+}
+
 .queue-notice {
   position: fixed;
   z-index: 60;

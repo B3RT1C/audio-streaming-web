@@ -62,6 +62,19 @@ export class LikesService {
     }
   }
 
+  /** Keep the heart in step when membership changes outside the heart button. */
+  note(audioId: number, liked: boolean): void {
+    this.likedIds.update((ids) => {
+      const next = new Set(ids);
+      if (liked) {
+        next.add(audioId);
+      } else {
+        next.delete(audioId);
+      }
+      return next;
+    });
+  }
+
   private async load(): Promise<void> {
     const all = await firstValueFrom(this.playlists.list());
     const match = all.find((playlist) => playlist.name === LIKES_PLAYLIST_NAME);

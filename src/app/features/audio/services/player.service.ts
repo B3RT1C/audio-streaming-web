@@ -54,6 +54,18 @@ export class PlayerService {
   private failedInARow = 0;
   private skipTimer: ReturnType<typeof setTimeout> | null = null;
   static readonly MAX_AUTO_SKIPS = 3;
+  /** True while we want audio, including when the phone pauses it with the screen off. */
+  private intendedPlaying = false;
+  private hiddenRetries = 0;
+  private hiddenRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly MAX_HIDDEN_RETRIES = 4;
+  /** Bumps when the track changes so a late cover does not label the next song. */
+  private artworkToken = 0;
+  /** Track whose lock-screen cover was already requested, so metadata refreshes do not read the file again. */
+  private artworkTrackId: number | null = null;
+  private sessionArtwork: MediaImage[] = [];
+  private prefetchedId: number | null = null;
+  private prefetchAbort: AbortController | null = null;
   private readonly cursorState = signal<QueueCursor>(createQueueCursor(0, -1));
   private readonly onPageHide = () => {
     this.capturePosition();
@@ -222,10 +234,15 @@ export class PlayerService {
           this.currentTime.set(target);
         }
       }
+      this.publishMetadata();
       this.publishPosition();
     });
     audio.addEventListener('playing', () => {
       this.failedInARow = 0;
+      this.hiddenRetries = 0;
+      this.publishMetadata();
+      this.upgradeCurrentArtwork();
+      this.prefetchUpcoming();
     });
     audio.addEventListener('play', () => {
       this.playing.set(true);
@@ -234,6 +251,10 @@ export class PlayerService {
     audio.addEventListener('pause', () => {
       this.playing.set(false);
       this.publishPlaybackState();
+      // Some phones pause the element when the screen turns off. Keep going if we did not ask to stop.
+      if (this.intendedPlaying && document.visibilityState === 'hidden') {
+        this.retryHiddenPlay();
+      }
     });
     audio.addEventListener('ended', () => {
       const position = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTime();
@@ -518,6 +539,12 @@ export class PlayerService {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.onPageHide();
+        this.publishMetadata();
+        return;
+      }
+      const audio = this.audio;
+      if (this.intendedPlaying && audio?.paused) {
+        this.resume();
       }
     });
   }
@@ -651,8 +678,14 @@ export class PlayerService {
     if (!audio) {
       return;
     }
+    const title = trackTitle(track);
+    if (typeof audio.setAttribute === 'function') {
+      audio.setAttribute('title', title);
+    }
     audio.src = this.resolver.resolvePlaybackUrl(track.id);
     audio.load();
+    // The new file replaces the session title with its own tags, often empty ("Not provided").
+    this.publishMetadata();
     if (autoplay) {
       this.resume();
     }
@@ -663,16 +696,46 @@ export class PlayerService {
     if (!audio) {
       return;
     }
+    this.intendedPlaying = true;
+    this.publishMetadata();
     const pending = audio.play();
     if (pending && typeof pending.catch === 'function') {
       void pending.catch(() => {
+        if (this.intendedPlaying && document.visibilityState === 'hidden') {
+          this.retryHiddenPlay();
+          return;
+        }
+        this.intendedPlaying = false;
         this.error.set(playbackErrorMessage());
         this.playing.set(false);
       });
     }
   }
 
+  private retryHiddenPlay(): void {
+    if (!this.intendedPlaying || this.hiddenRetries >= PlayerService.MAX_HIDDEN_RETRIES || this.hiddenRetryTimer != null) {
+      return;
+    }
+    this.hiddenRetries += 1;
+    this.hiddenRetryTimer = setTimeout(() => {
+      this.hiddenRetryTimer = null;
+      const audio = this.audio;
+      if (!this.intendedPlaying || !audio?.paused) {
+        return;
+      }
+      const pending = audio.play();
+      if (pending && typeof pending.catch === 'function') {
+        void pending.catch(() => this.retryHiddenPlay());
+      }
+    }, 800);
+  }
+
   private pause(): void {
+    this.intendedPlaying = false;
+    if (this.hiddenRetryTimer != null) {
+      clearTimeout(this.hiddenRetryTimer);
+      this.hiddenRetryTimer = null;
+    }
     this.audio?.pause();
     this.playing.set(false);
     this.publishPlaybackState();
@@ -739,13 +802,109 @@ export class PlayerService {
     }
     const secondary = trackSecondary(track);
     const artist = track.artist?.trim() ?? '';
+    const title = trackTitle(track);
+    const album = trackAlbum(track) || 'Música';
+    if (this.audio && typeof this.audio.setAttribute === 'function') {
+      this.audio.setAttribute('title', title);
+    }
+    const artwork = this.artworkTrackId === track.id && this.sessionArtwork.length > 0
+      ? this.sessionArtwork
+      : this.iconArtwork();
     session.metadata = new MediaMetadata({
-      title: trackTitle(track),
+      title,
       artist: [secondary, artist].filter(Boolean).join(' · ') || 'Música',
-      album: trackAlbum(track),
-      artwork: this.artwork(),
+      album,
+      artwork,
     });
     this.publishPlaybackState();
+  }
+
+  /** The lock-screen picture waits until audio has actually started, so it does not compete with the first bytes. */
+  private upgradeCurrentArtwork(): void {
+    const track = this.current();
+    if (!track) {
+      return;
+    }
+    const secondary = trackSecondary(track);
+    this.upgradeArtwork(
+      track,
+      trackTitle(track),
+      track.artist?.trim() ?? '',
+      secondary,
+      trackAlbum(track) || 'Música',
+    );
+  }
+
+  /**
+   * Pulls the start of the following song so the next change does not wait on a cold file.
+   * One short range is enough for the disk cache; the player still streams the rest itself.
+   */
+  private prefetchUpcoming(): void {
+    if (typeof fetch !== 'function') {
+      return;
+    }
+    const order = this.playOrder();
+    const at = order.findIndex((item) => item.current);
+    if (at < 0) {
+      return;
+    }
+    const following = order[at + 1] ?? (this.repeat() === 'all' && order.length > 1 ? order[0] : undefined);
+    const track = following?.track;
+    if (!track || track.stored === false || track.id === this.current()?.id || track.id === this.prefetchedId) {
+      return;
+    }
+    this.prefetchedId = track.id;
+    this.prefetchAbort?.abort();
+    const abort = typeof AbortController === 'undefined' ? null : new AbortController();
+    this.prefetchAbort = abort;
+    const url = this.resolver.resolvePlaybackUrl(track.id);
+    void fetch(url, {
+      headers: { Range: 'bytes=0-262143' },
+      signal: abort?.signal,
+    }).catch(() => undefined);
+  }
+
+  /** A missing cover must not wipe the title. Add it only after it actually loads. */
+  private upgradeArtwork(track: Track, title: string, artist: string, secondary: string, album: string): void {
+    if (typeof Image === 'undefined') {
+      return;
+    }
+    if (this.artworkTrackId === track.id) {
+      return;
+    }
+    this.artworkTrackId = track.id;
+    const token = ++this.artworkToken;
+    const src = `${this.resolver.resolveCoverUrl(track.id)}?size=512`;
+    const image = new Image();
+    image.onload = () => {
+      if (token !== this.artworkToken || this.current()?.id !== track.id) {
+        return;
+      }
+      const session = navigator.mediaSession;
+      if (!session || typeof MediaMetadata === 'undefined') {
+        return;
+      }
+      this.sessionArtwork = [{ src, sizes: '512x512' }, ...this.iconArtwork()];
+      session.metadata = new MediaMetadata({
+        title,
+        artist: [secondary, artist].filter(Boolean).join(' · ') || 'Música',
+        album,
+        artwork: this.sessionArtwork,
+      });
+    };
+    image.src = src;
+  }
+
+  private iconArtwork(): MediaImage[] {
+    if (typeof document === 'undefined') {
+      return [];
+    }
+    try {
+      const src = new URL('icons/icon-192.png', document.baseURI).toString();
+      return [{ src, sizes: '192x192', type: 'image/png' }];
+    } catch {
+      return [];
+    }
   }
 
   private publishPlaybackState(): void {
@@ -775,25 +934,6 @@ export class PlayerService {
     } catch {
       // Ignore out-of-range updates while metadata is still loading.
     }
-  }
-
-  private artwork(): MediaImage[] {
-    if (typeof document === 'undefined') {
-      return [];
-    }
-    const images: MediaImage[] = [];
-    const track = this.current();
-    if (track) {
-      // Lock screens fall back to the next image when the cover is missing.
-      images.push({ src: `${this.resolver.resolveCoverUrl(track.id)}?size=512`, sizes: '512x512' });
-    }
-    try {
-      const src = new URL('icons/icon-192.png', document.baseURI).toString();
-      images.push({ src, sizes: '192x192', type: 'image/png' });
-    } catch {
-      // Keep whatever we have.
-    }
-    return images;
   }
 }
 

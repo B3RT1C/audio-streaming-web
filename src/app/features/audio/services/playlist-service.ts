@@ -63,6 +63,13 @@ export class PlaylistService {
     return this.http.delete<void>(`${this.one(id)}/items/${audioId}`);
   }
 
+  /** Playlist ids that already contain the song. */
+  idsContaining(audioId: number): Observable<number[]> {
+    return this.http.get<unknown>(`${this.config.url(API_PATHS.audios)}/${audioId}/playlists`).pipe(
+      map((body) => (Array.isArray(body) ? body.filter((id): id is number => typeof id === 'number') : [])),
+    );
+  }
+
   /** Preferred body is { audioIds }. The server also accepts a raw array. */
   reorder(id: number, audioIds: number[]): Observable<Playlist | null> {
     return this.http

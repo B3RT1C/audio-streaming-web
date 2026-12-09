@@ -10,12 +10,19 @@ import { Track, trackSecondary, trackTitle } from '../../models/track';
 export class PlaylistPicker {
   readonly track = input.required<Track>();
   readonly playlists = input<Playlist[]>([]);
+  readonly memberIds = input<ReadonlySet<number>>(new Set());
+  readonly loading = input(false);
+  readonly busyId = input<number | null>(null);
 
-  readonly picked = output<Playlist>();
+  readonly toggled = output<Playlist>();
   readonly closed = output<void>();
 
   protected readonly titleOf = trackTitle;
   protected readonly secondaryOf = trackSecondary;
+
+  isMember(id: number): boolean {
+    return this.memberIds().has(id);
+  }
 
   close(): void {
     this.closed.emit();

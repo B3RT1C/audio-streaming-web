@@ -84,13 +84,34 @@ describe('AudioList', () => {
     const more = fixture.nativeElement.querySelector('button[aria-label="Más opciones"]') as HTMLButtonElement;
     more.click();
     fixture.detectChanges();
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const button = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
       (node as HTMLButtonElement).textContent?.includes('Borrar'),
     ) as HTMLButtonElement;
     button.click();
-    expect(confirmSpy).toHaveBeenCalled();
-    confirmSpy.mockRestore();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Borrar canción');
+    const deleted: Track[] = [];
+    fixture.componentInstance.delete.subscribe((item) => deleted.push(item));
+    const cancel = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.includes('Cancelar'),
+    ) as HTMLButtonElement;
+    cancel.click();
+    fixture.detectChanges();
+    expect(deleted).toEqual([]);
+    expect(fixture.nativeElement.textContent).not.toContain('Borrar canción');
+
+    (fixture.nativeElement.querySelector('button[aria-label="Más opciones"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const again = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.trim() === 'Borrar',
+    ) as HTMLButtonElement;
+    again.click();
+    fixture.detectChanges();
+    const accept = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.includes('Sí, borrar'),
+    ) as HTMLButtonElement;
+    accept.click();
+    expect(deleted.map((item) => item.id)).toEqual([track.id]);
   });
 
   it('marks an archived song as dimmed and offers to restore it', () => {
@@ -103,7 +124,7 @@ describe('AudioList', () => {
     const archived: Track[] = [];
     fixture.componentInstance.archive.subscribe((item) => archived.push(item));
     const button = [...fixture.nativeElement.querySelectorAll('button')].find((node) =>
-      (node as HTMLButtonElement).textContent?.includes('Quitar del archivo'),
+      (node as HTMLButtonElement).textContent?.includes('Activar'),
     ) as HTMLButtonElement;
     button.click();
     expect(archived.map((item) => item.id)).toEqual([track.id]);

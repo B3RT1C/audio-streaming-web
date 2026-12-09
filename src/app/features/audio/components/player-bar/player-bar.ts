@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { trackAlbum, trackSecondary, trackSubtitle, trackTitle } from '../../models/track';
+import { trackAlbum, trackSecondary, trackShownAlbum, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { LikesService } from '../../services/likes.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
@@ -13,15 +13,23 @@ import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/que
   imports: [NgTemplateOutlet],
   templateUrl: './player-bar.html',
   styleUrl: './player-bar.scss',
+  host: {
+    '[class.queue-hidden]': 'queueHidden()',
+  },
 })
 export class PlayerBar implements AfterViewInit {
   readonly player = inject(PlayerService);
+  readonly queueHidden = signal(readQueueHidden());
   readonly likes = inject(LikesService);
   readonly liked = computed(() => this.likes.isLiked(this.player.current()?.id));
   readonly likeError = signal('');
   readonly expanded = this.player.fullView;
   /** «Reproduciendo desde …» tapped: the page opens that view (and closes the full player). */
   readonly openSource = output<QueueSource>();
+  /** Artist name tapped: the page lists that artist's songs. */
+  readonly openArtist = output<string>();
+  /** Lists button: the page edits which playlists hold the current song. */
+  readonly openLists = output<void>();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly sourceLabel = queueSourceLabel;
   readonly sourceShort = queueSourceShort;
@@ -43,7 +51,7 @@ export class PlayerBar implements AfterViewInit {
     if (!track || this.missingCovers().has(track.id)) {
       return null;
     }
-    return this.resolver.resolveCoverUrl(track.id);
+    return `${this.resolver.resolveCoverUrl(track.id)}?size=512`;
   });
 
   /** Small JPEG for the mini player; the full view uses the original picture. */
@@ -65,6 +73,7 @@ export class PlayerBar implements AfterViewInit {
   protected readonly titleOf = trackTitle;
   protected readonly secondaryOf = trackSecondary;
   protected readonly subtitleOf = trackSubtitle;
+  protected readonly albumOf = trackShownAlbum;
   private readonly queueRow = 58;
   readonly queueStart = signal(0);
   protected readonly cover = coverArt;
@@ -153,6 +162,16 @@ export class PlayerBar implements AfterViewInit {
     this.expanded.set(false);
   }
 
+  toggleQueue(): void {
+    const hidden = !this.queueHidden();
+    this.queueHidden.set(hidden);
+    try {
+      localStorage.setItem(QUEUE_HIDDEN_KEY, hidden ? '1' : '0');
+    } catch {
+      // The preference stays for this visit when storage is blocked.
+    }
+  }
+
   /** First press reveals the slider. While it is open, the same button mutes. */
   onVolumeButton(event: Event): void {
     event.stopPropagation();
@@ -169,7 +188,7 @@ export class PlayerBar implements AfterViewInit {
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest('.full-volume')) {
+    if (target?.closest('.full-volume, .full-volume-bar')) {
       return;
     }
     this.volumeOpen.set(false);
@@ -178,6 +197,22 @@ export class PlayerBar implements AfterViewInit {
   goToSource(source: QueueSource): void {
     this.close();
     this.openSource.emit(source);
+  }
+
+  showLists(): void {
+    if (!this.player.current()) {
+      return;
+    }
+    this.openLists.emit();
+  }
+
+  goToArtist(name: string): void {
+    const artist = name.trim();
+    if (!artist) {
+      return;
+    }
+    this.close();
+    this.openArtist.emit(artist);
   }
 
   /** Re-read every 20 s so the remaining minutes stay roughly current while the sheet is open. */
@@ -310,6 +345,16 @@ export class PlayerBar implements AfterViewInit {
   togglePlay(event: Event): void {
     event.stopPropagation();
     this.player.toggle();
+  }
+}
+
+const QUEUE_HIDDEN_KEY = 'audio-queue-hidden';
+
+function readQueueHidden(): boolean {
+  try {
+    return localStorage.getItem(QUEUE_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 
