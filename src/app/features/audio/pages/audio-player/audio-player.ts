@@ -32,8 +32,9 @@ import {
 import { StatsRank } from '../../models/stats';
 import { AudioService } from '../../services/audio-service';
 import { CatalogService } from '../../services/catalog-service';
-import { DiscoverItem, DiscoverService, discoverNote, sourceLabel } from '../../services/discover.service';
+import { DiscoverItem, DiscoverKeyPatch, DiscoverService, DiscoverSetup, discoverNote, sourceLabel } from '../../services/discover.service';
 import { StatsService } from '../../services/stats.service';
+import { rangeForPreset, StatsPreset } from '../../utils/stats-range';
 import { PlayerService } from '../../services/player.service';
 import { PlaylistService } from '../../services/playlist-service';
 import { toUserMessage } from '../../utils/api-error';
@@ -48,12 +49,23 @@ import {
 import { isLongMix, readShowLongMixes, saveShowLongMixes } from '../../utils/long-mixes';
 import {
   addRecentSearch,
+  filterSearchTracks,
+  foldText,
   indexTracks,
   readRecentSearches,
   saveRecentSearches,
   searchByName,
-  searchTracks,
+  songTagChoices as collectSongTags,
 } from '../../utils/quick-search';
+import {
+  applySearchRefine,
+  buildSearchTagList,
+  EMPTY_SEARCH_REFINE,
+  filterSearchTags,
+  ListenStat,
+  SearchRefine,
+  searchRefineActive,
+} from '../../utils/search-refine';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService, LIKES_PLAYLIST_NAME } from '../../services/likes.service';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
@@ -212,6 +224,17 @@ export class AudioPlayer implements OnInit {
 
   resetLoudness(): void {
     this.player.setLoudness({ ...DEFAULT_LOUDNESS });
+  }
+
+  onMixChange(key: 'media' | 'call' | 'notification', event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value === 'pause' || value === 'duck' || value === 'ignore') {
+      this.player.setMix({ [key]: value });
+    }
+  }
+
+  inputValue(event: Event): string {
+    return (event.target as HTMLInputElement).value;
   }
 
   private readonly shelfScroll = signal(0);
@@ -407,9 +430,31 @@ export class AudioPlayer implements OnInit {
 
   /** «Buscar» has its own text box; the library keeps its filters. */
   readonly searchText = signal('');
+  readonly searchTag = signal('');
   readonly recentSearches = signal<string[]>(readRecentSearches());
   private readonly trackIndex = computed(() => indexTracks(this.catalog()));
-  readonly searchSongs = computed(() => searchTracks(this.trackIndex(), this.searchText(), 200));
+  readonly songTagChoices = computed(() => collectSongTags(this.catalog()));
+  readonly searchTagList = computed(() =>
+    buildSearchTagList(
+      this.songTagChoices(),
+      this.tags().map((tag) => ({ name: tag.name, audioCount: tag.audioCount })),
+    ),
+  );
+  readonly tagListQuery = signal('');
+  readonly visibleSearchTags = computed(() => filterSearchTags(this.searchTagList(), this.tagListQuery()));
+  readonly searchRefine = signal<SearchRefine>({ ...EMPTY_SEARCH_REFINE });
+  readonly searchPeriod = signal<StatsPreset>('all');
+  readonly listenStats = signal<ReadonlyMap<number, ListenStat>>(new Map());
+  readonly searchHasFilter = computed(
+    () => this.searchText().trim() !== '' || this.searchTag() !== '' || searchRefineActive(this.searchRefine()),
+  );
+  readonly searchSongs = computed(() => {
+    const text = this.searchText();
+    const tag = this.searchTag();
+    const base =
+      text.trim() || tag ? filterSearchTracks(this.trackIndex(), text, tag, 5000) : searchRefineActive(this.searchRefine()) ? this.catalog() : [];
+    return applySearchRefine(base, this.listenStats(), this.searchRefine()).slice(0, 200);
+  });
   readonly searchArtistHits = computed(() => searchByName(this.sortedArtists(), this.searchText(), 8));
   readonly searchPlaylistHits = computed(() => searchByName(this.playlists(), this.searchText(), 8));
   readonly searchEntries = computed<TrackRow[]>(() =>
@@ -433,6 +478,49 @@ export class AudioPlayer implements OnInit {
     this.scheduleExternalSearch();
   }
 
+  onTagListQuery(event: Event): void {
+    this.tagListQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  /** Enter picks the only match, or the tag whose name is the whole query. */
+  pickFilteredTag(): void {
+    const query = foldText(this.tagListQuery());
+    const visible = this.visibleSearchTags();
+    const exact = visible.filter((tag) => foldText(tag.name) === query);
+    const choice = exact.length === 1 ? exact[0] : visible.length === 1 ? visible[0] : null;
+    if (choice) {
+      this.searchTag.set(choice.name);
+    }
+  }
+
+  toggleSearchTag(tag: string): void {
+    this.searchTag.update((current) => (foldText(current) === foldText(tag) ? '' : tag));
+  }
+
+  isSearchTag(tag: string): boolean {
+    return this.searchTag() !== '' && foldText(this.searchTag()) === foldText(tag);
+  }
+
+  onSearchArchived(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    const archived = value === 'active' || value === 'archived' ? value : 'all';
+    this.searchRefine.update((current) => ({ ...current, archived }));
+  }
+
+  onSearchPeriod(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    const period: StatsPreset = value === 'today' || value === '7d' || value === 'month' || value === 'year' ? value : 'all';
+    this.searchPeriod.set(period);
+    this.loadListenStats();
+  }
+
+  onSearchMin(key: 'minPlays' | 'minListenedMinutes' | 'minDurationMinutes', event: Event): void {
+    const raw = (event.target as HTMLInputElement).value.trim();
+    const parsed = raw === '' ? null : Number(raw);
+    const value = parsed != null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    this.searchRefine.update((current) => ({ ...current, [key]: value }));
+  }
+
   clearRecentSearches(): void {
     this.recentSearches.set([]);
     saveRecentSearches([]);
@@ -446,6 +534,17 @@ export class AudioPlayer implements OnInit {
   readonly releases = signal<DiscoverItem[]>([]);
   readonly releasesLoading = signal(false);
   readonly releasesNote = signal('');
+  readonly discoverSetup = signal<DiscoverSetup | null>(null);
+  readonly discoverKeyNote = signal('');
+  readonly discoverSaving = signal(false);
+  readonly spotifyClientId = signal('');
+  readonly spotifyClientSecret = signal('');
+  readonly youtubeApiKey = signal('');
+  readonly soundcloudClientId = signal('');
+  readonly soundcloudClientSecret = signal('');
+  readonly youtubeClientId = signal('');
+  readonly youtubeClientSecret = signal('');
+  readonly manualKeysOpen = signal(false);
   private externalTimer: ReturnType<typeof setTimeout> | null = null;
   private externalSeq = 0;
 
@@ -694,6 +793,24 @@ export class AudioPlayer implements OnInit {
     if (restored.view === 'tags') {
       this.loadTags();
     }
+    const arrival = new URLSearchParams(location.search);
+    const linked = arrival.get('discoverConnected');
+    const failed = arrival.get('discoverError');
+    if (linked === 'spotify' || linked === 'youtube' || linked === 'soundcloud') {
+      this.discoverKeyNote.set(`${sourceLabel(linked)} conectado.`);
+      this.writeUrl();
+    } else if (failed === 'spotify' || failed === 'youtube' || failed === 'soundcloud') {
+      this.discoverKeyNote.set(`No se ha podido conectar ${sourceLabel(failed)}.`);
+      this.writeUrl();
+    }
+    if (restored.view === 'search' || restored.view === 'more') {
+      if (restored.view === 'search') {
+        this.loadTags();
+        this.loadListenStats();
+      } else {
+        this.loadDiscoverSetup();
+      }
+    }
     if (restored.playlistId != null) {
       this.openPlaylist(restored.playlistId);
     }
@@ -847,7 +964,135 @@ export class AudioPlayer implements OnInit {
     if (section === 'tags') {
       this.loadTags();
     }
+    if (section === 'search') {
+      if (this.tags().length === 0) {
+        this.loadTags();
+      }
+      this.loadListenStats();
+    }
+    if (section === 'more') {
+      this.discoverKeyNote.set('');
+      this.loadDiscoverSetup();
+    }
     this.writeUrl();
+  }
+
+  loadDiscoverSetup(): void {
+    this.discoverService
+      .setup()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (setup) => this.discoverSetup.set(setup),
+        error: () => this.discoverKeyNote.set('No se ha podido leer la configuración.'),
+      });
+  }
+
+  saveDiscoverKeys(): void {
+    const patch: DiscoverKeyPatch = {};
+    const put = (value: string, key: keyof DiscoverKeyPatch) => {
+      const text = value.trim();
+      if (text) {
+        patch[key] = text;
+      }
+    };
+    put(this.spotifyClientId(), 'spotifyClientId');
+    put(this.spotifyClientSecret(), 'spotifyClientSecret');
+    put(this.youtubeApiKey(), 'youtubeApiKey');
+    put(this.youtubeClientId(), 'youtubeClientId');
+    put(this.youtubeClientSecret(), 'youtubeClientSecret');
+    put(this.soundcloudClientId(), 'soundcloudClientId');
+    put(this.soundcloudClientSecret(), 'soundcloudClientSecret');
+    if (Object.keys(patch).length === 0) {
+      this.discoverKeyNote.set('Escribe una clave nueva, o pulsa Quitar.');
+      return;
+    }
+    this.writeDiscoverKeys(patch, 'Guardado. Ya se puede buscar fuera de la biblioteca.');
+  }
+
+  discoverConnectHref(source: 'spotify' | 'youtube' | 'soundcloud'): string {
+    const back = `${location.origin}${location.pathname}?view=more`;
+    return this.discoverService.connectUrl(source, back);
+  }
+
+  discoverCallback(source: 'spotify' | 'youtube' | 'soundcloud'): string {
+    return this.discoverService.callbackUrl(source);
+  }
+
+  discoverLine(source: 'spotify' | 'youtube' | 'soundcloud'): string {
+    const setup = this.discoverSetup();
+    if (!setup) {
+      return '';
+    }
+    const linked = source === 'spotify' ? setup.spotifyLogin : source === 'youtube' ? setup.youtubeLogin : setup.soundcloudLogin;
+    const ready = source === 'spotify' ? setup.spotify : source === 'youtube' ? setup.youtube : setup.soundcloud;
+    if (linked) {
+      return 'Conectado con el login oficial.';
+    }
+    if (ready) {
+      return 'Listo con claves.';
+    }
+    return 'Sin conectar.';
+  }
+
+  discoverLinked(source: 'spotify' | 'youtube' | 'soundcloud'): boolean {
+    const setup = this.discoverSetup();
+    if (!setup) {
+      return false;
+    }
+    return source === 'spotify' ? !!setup.spotifyLogin : source === 'youtube' ? !!setup.youtubeLogin : !!setup.soundcloudLogin;
+  }
+
+  disconnectDiscover(source: 'spotify' | 'youtube' | 'soundcloud'): void {
+    this.discoverSaving.set(true);
+    this.discoverService
+      .disconnect(source)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (setup) => {
+          this.discoverSetup.set(setup);
+          this.discoverKeyNote.set('Desconectado.');
+          this.discoverSaving.set(false);
+        },
+        error: () => {
+          this.discoverKeyNote.set('No se ha podido desconectar.');
+          this.discoverSaving.set(false);
+        },
+      });
+  }
+
+  clearDiscoverKeys(source: 'spotify' | 'youtube' | 'soundcloud'): void {
+    const patch: DiscoverKeyPatch =
+      source === 'spotify'
+        ? { spotifyClientId: '', spotifyClientSecret: '' }
+        : source === 'youtube'
+          ? { youtubeApiKey: '', youtubeClientId: '', youtubeClientSecret: '' }
+          : { soundcloudClientId: '', soundcloudClientSecret: '' };
+    this.writeDiscoverKeys(patch, 'Quitado.');
+  }
+
+  private writeDiscoverKeys(patch: DiscoverKeyPatch, done: string): void {
+    this.discoverSaving.set(true);
+    this.discoverService
+      .saveSetup(patch)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (setup) => {
+          this.discoverSetup.set(setup);
+          this.spotifyClientId.set('');
+          this.spotifyClientSecret.set('');
+          this.youtubeApiKey.set('');
+          this.youtubeClientId.set('');
+          this.youtubeClientSecret.set('');
+          this.soundcloudClientId.set('');
+          this.soundcloudClientSecret.set('');
+          this.discoverKeyNote.set(done);
+          this.discoverSaving.set(false);
+        },
+        error: () => {
+          this.discoverKeyNote.set('No se han podido guardar las claves.');
+          this.discoverSaving.set(false);
+        },
+      });
   }
 
   applyTag(name: string): void {
@@ -1675,6 +1920,25 @@ export class AudioPlayer implements OnInit {
     this.artistTimer = window.setTimeout(() => this.loadArtists(), SEARCH_DEBOUNCE_MS);
   }
 
+  private loadListenStats(): void {
+    const limit = Math.max(this.catalog().length, 50);
+    const period = this.searchPeriod();
+    const range = rangeForPreset(period === 'custom' ? 'all' : period, new Date());
+    this.statsService
+      .top('audio', range, limit)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ranks) => {
+          const stats = new Map<number, ListenStat>();
+          for (const rank of ranks) {
+            stats.set(rank.id, { plays: rank.plays, listenedSeconds: rank.listenedSeconds });
+          }
+          this.listenStats.set(stats);
+        },
+        error: () => this.listenStats.set(new Map()),
+      });
+  }
+
   private loadCatalog(): void {
     this.audioService
       .list('')
@@ -1693,6 +1957,9 @@ export class AudioPlayer implements OnInit {
           this.searching.set(false);
           this.firstLoad.set(false);
           this.libraryError.set('');
+          if (this.section() === 'search') {
+            this.loadListenStats();
+          }
         },
         error: (err: unknown) => {
           this.searching.set(false);

@@ -81,19 +81,6 @@
             <span></span><span></span><span></span>
           </button>
         </div>
-        @if (row.entry.track && tagsOf(row.entry.track).length) {
-          <div class="chips">
-            @for (tag of tagsOf(row.entry.track); track tag) {
-              <button
-                type="button"
-                class="tag-chip"
-                [attr.title]="tag"
-                [attr.aria-label]="'Filtrar por ' + tag"
-                (click)="pickTag(tag, $event)"
-              ><span class="chip-name">{{ tag }}</span></button>
-            }
-          </div>
-        }
       </li>
     }
   </ul>

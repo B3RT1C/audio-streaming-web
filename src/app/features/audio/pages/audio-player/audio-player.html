@@ -136,7 +136,6 @@
           (remove)="removeFromPlaylist($event)"
           (move)="moveEntry($event)"
           (reordered)="reorderPlaylist($event)"
-          (tagSelected)="applyTag($event)"
         ></app-audio-list>
       </section>
     } @else if (section() === 'search') {
@@ -155,8 +154,8 @@
             type="search"
             enterkeyhint="search"
             autocomplete="off"
-            aria-label="Buscar canciones, artistas o playlists"
-            placeholder="Canciones, artistas o playlists"
+            aria-label="Buscar canciones, artistas, playlists o etiquetas"
+            placeholder="Canciones, artistas, playlists o etiquetas"
             [value]="searchText()"
             (input)="onSearchText($event)"
           >
@@ -164,7 +163,82 @@
             <button type="button" class="search-clear" aria-label="Borrar búsqueda" (click)="searchText.set('')">×</button>
           }
         </form>
-        @if (!searchText().trim()) {
+        @if (searchTagList().length) {
+          <div class="search-block">
+            <h2 class="group-title">Etiquetas</h2>
+            <div class="search-tag-row">
+              <label class="tag-query">
+                <span class="visually-hidden">Buscar etiqueta</span>
+                <input
+                  type="search"
+                  autocomplete="off"
+                  enterkeyhint="search"
+                  placeholder="Buscar etiqueta"
+                  [value]="tagListQuery()"
+                  (input)="onTagListQuery($event)"
+                  (keydown.enter)="$event.preventDefault(); pickFilteredTag()"
+                >
+                @if (tagListQuery()) {
+                  <button type="button" class="tag-query-clear" aria-label="Borrar búsqueda de etiqueta" (click)="tagListQuery.set('')">×</button>
+                }
+              </label>
+            <div class="chip-row search-tags">
+              @for (tag of visibleSearchTags(); track tag.name) {
+                <button
+                  type="button"
+                  class="tag-chip"
+                  [class.current]="isSearchTag(tag.name)"
+                  [attr.aria-pressed]="isSearchTag(tag.name)"
+                  (click)="toggleSearchTag(tag.name)"
+                >
+                  <span class="chip-name">{{ tag.name }}</span>
+                  @if (tag.count != null) {
+                    <span class="chip-count">{{ tag.count }}</span>
+                  }
+                </button>
+              } @empty {
+                <p class="hint">Ninguna etiqueta con ese nombre</p>
+              }
+            </div>
+            </div>
+          </div>
+        }
+        <div class="search-block">
+          <h2 class="group-title">Filtros</h2>
+          <div class="search-pills">
+            <label class="search-pill">
+              <span>Periodo</span>
+              <select [value]="searchPeriod()" (change)="onSearchPeriod($event)" aria-label="Periodo">
+                <option value="all">Todo</option>
+                <option value="today">Hoy</option>
+                <option value="7d">7 días</option>
+                <option value="month">Este mes</option>
+                <option value="year">Este año</option>
+              </select>
+            </label>
+            <label class="search-pill">
+              <span>Desactivadas</span>
+              <select [value]="searchRefine().archived" (change)="onSearchArchived($event)" aria-label="Desactivadas">
+                <option value="all">Todas</option>
+                <option value="active">Solo activas</option>
+                <option value="archived">Solo desactivadas</option>
+              </select>
+            </label>
+            <label class="search-pill">
+              <span>Veces escuchada</span>
+              <input type="number" min="0" step="1" inputmode="numeric" placeholder="Mín." aria-label="Veces escuchada" (input)="onSearchMin('minPlays', $event)">
+            </label>
+            <label class="search-pill">
+              <span>Minutos escuchados</span>
+              <input type="number" min="0" step="1" inputmode="numeric" placeholder="Mín." aria-label="Minutos escuchados" (input)="onSearchMin('minListenedMinutes', $event)">
+            </label>
+            <label class="search-pill">
+              <span>Duración (min)</span>
+              <input type="number" min="0" step="0.5" inputmode="decimal" placeholder="Mín." aria-label="Duración en minutos" (input)="onSearchMin('minDurationMinutes', $event)">
+            </label>
+          </div>
+        </div>
+        @if (!searchHasFilter()) {
           @if (recentSearches().length) {
             <div class="recent-head">
               <h2 class="group-title">Búsquedas recientes</h2>
@@ -176,7 +250,7 @@
               }
             </div>
           } @else {
-            <p class="hint">Escribe para buscar en tus {{ catalog().length }} canciones y, si están configurados, en Spotify, YouTube y SoundCloud. Para filtrar por género, año o etiquetas usa «Filtros» en Biblioteca.</p>
+            <p class="hint">Escribe un nombre, elige una etiqueta o ajusta los filtros. Spotify, YouTube y SoundCloud se activan en Ajustes.</p>
           }
         } @else {
           @if (searchPlaylistHits().length) {
@@ -216,7 +290,6 @@
             (archive)="archiveTrack($event)"
             (add)="addingTrack.set($event)"
             (delete)="deleteTrack($event)"
-            (tagSelected)="applyTag($event)"
           ></app-audio-list>
           @if (searchText().trim().length >= 2) {
             <h2 class="group-title">Spotify, YouTube y SoundCloud</h2>
@@ -470,6 +543,125 @@
           </p>
           <button type="button" class="btn btn-ghost" (click)="resetLoudness()">Restablecer</button>
         </section>
+        <section class="settings-box" aria-labelledby="mix-title">
+          <h2 id="mix-title" class="group-title">Cuando suena otra cosa</h2>
+          <label class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">Otra música</span>
+              <span class="setting-sub">Otra app, un vídeo o el navegador.</span>
+            </span>
+            <select [value]="player.mix().media" aria-label="Cuando suena otra música" (change)="onMixChange('media', $event)">
+              <option value="pause">Pausar</option>
+              <option value="duck">Bajar</option>
+              <option value="ignore">No hacer nada</option>
+            </select>
+          </label>
+          <label class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">Llamadas</span>
+              <span class="setting-sub">Una llamada de teléfono.</span>
+            </span>
+            <select [value]="player.mix().call" aria-label="Cuando entra una llamada" (change)="onMixChange('call', $event)">
+              <option value="pause">Pausar</option>
+              <option value="duck">Bajar</option>
+              <option value="ignore">No hacer nada</option>
+            </select>
+          </label>
+          <label class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">Notificaciones</span>
+              <span class="setting-sub">Un aviso corto del sistema.</span>
+            </span>
+            <select [value]="player.mix().notification" aria-label="Cuando suena una notificación" (change)="onMixChange('notification', $event)">
+              <option value="pause">Pausar</option>
+              <option value="duck">Bajar</option>
+              <option value="ignore">No hacer nada</option>
+            </select>
+          </label>
+          <p class="hint">Pausar se aparta y sigue al terminar. Bajar suena más flojo mientras dura; en el iPhone el navegador no deja cambiar el volumen, así que ahí se para. No hacer nada intenta seguir. El teléfono no avisa de un aviso corto por separado: si la música está en Pausar para otra música, el sistema la baja un momento él solo.</p>
+        </section>
+        <section class="settings-box" aria-labelledby="discover-title">
+          <h2 id="discover-title" class="group-title">Spotify, YouTube y SoundCloud</h2>
+          <p class="hint">Conectar abre el login oficial y deja buscar canciones y ver novedades. No se descarga el audio. Si todavía no hay una aplicación creada, ese login lleva a crearla.</p>
+          <div class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">Spotify</span>
+              <span class="setting-sub">{{ discoverLine('spotify') }}</span>
+            </span>
+            <span class="connect-actions">
+              @if (discoverLinked('spotify')) {
+                <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('spotify')">Desconectar</button>
+              }
+              <a class="btn btn-primary connect-link" [href]="discoverConnectHref('spotify')">Conectar</a>
+            </span>
+          </div>
+          <div class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">YouTube</span>
+              <span class="setting-sub">{{ discoverLine('youtube') }}</span>
+            </span>
+            <span class="connect-actions">
+              @if (discoverLinked('youtube')) {
+                <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('youtube')">Desconectar</button>
+              }
+              <a class="btn btn-primary connect-link" [href]="discoverConnectHref('youtube')">Conectar</a>
+            </span>
+          </div>
+          <div class="setting-choice">
+            <span class="setting-copy">
+              <span class="setting-title">SoundCloud</span>
+              <span class="setting-sub">{{ discoverLine('soundcloud') }}</span>
+            </span>
+            <span class="connect-actions">
+              @if (discoverLinked('soundcloud')) {
+                <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('soundcloud')">Desconectar</button>
+              }
+              <a class="btn btn-primary connect-link" [href]="discoverConnectHref('soundcloud')">Conectar</a>
+            </span>
+          </div>
+          <button type="button" class="btn btn-ghost" (click)="manualKeysOpen.set(!manualKeysOpen())">{{ manualKeysOpen() ? 'Ocultar claves' : 'Poner las claves a mano' }}</button>
+          @if (manualKeysOpen()) {
+            <div class="key-block">
+              <div class="setting-choice">
+                <span class="setting-copy">
+                  <span class="setting-title">Spotify</span>
+                  <span class="setting-sub">Client ID y Client Secret. La vuelta del login es {{ discoverCallback('spotify') }}.</span>
+                </span>
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.spotify" (click)="clearDiscoverKeys('spotify')">Quitar</button>
+              </div>
+              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" [value]="spotifyClientId()" (input)="spotifyClientId.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="Spotify Client Secret" [value]="spotifyClientSecret()" (input)="spotifyClientSecret.set(inputValue($event))">
+            </div>
+            <div class="key-block">
+              <div class="setting-choice">
+                <span class="setting-copy">
+                  <span class="setting-title">YouTube</span>
+                  <span class="setting-sub">Client ID de Google para el login, o una API key. La vuelta es {{ discoverCallback('youtube') }}.</span>
+                </span>
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.youtube" (click)="clearDiscoverKeys('youtube')">Quitar</button>
+              </div>
+              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="YouTube Client ID" [value]="youtubeClientId()" (input)="youtubeClientId.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="YouTube Client Secret" [value]="youtubeClientSecret()" (input)="youtubeClientSecret.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="API key" aria-label="YouTube API key" [value]="youtubeApiKey()" (input)="youtubeApiKey.set(inputValue($event))">
+            </div>
+            <div class="key-block">
+              <div class="setting-choice">
+                <span class="setting-copy">
+                  <span class="setting-title">SoundCloud</span>
+                  <span class="setting-sub">Client ID y Client Secret. La vuelta del login es {{ discoverCallback('soundcloud') }}.</span>
+                </span>
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.soundcloud" (click)="clearDiscoverKeys('soundcloud')">Quitar</button>
+              </div>
+              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="SoundCloud Client ID" [value]="soundcloudClientId()" (input)="soundcloudClientId.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="SoundCloud Client Secret" [value]="soundcloudClientSecret()" (input)="soundcloudClientSecret.set(inputValue($event))">
+            </div>
+            <button type="button" class="btn btn-ghost" [disabled]="discoverSaving()" (click)="saveDiscoverKeys()">{{ discoverSaving() ? 'Guardando…' : 'Guardar claves' }}</button>
+            <p class="hint">La clave se queda en el servidor y no se vuelve a mostrar. Si ya está puesta, el campo vacío no la cambia.</p>
+          }
+          @if (discoverKeyNote()) {
+            <p class="hint" role="status">{{ discoverKeyNote() }}</p>
+          }
+        </section>
         <section class="offline-box" aria-labelledby="offline-title">
           <h2 id="offline-title" class="group-title">Sin conexión</h2>
           @if (offline.supported) {
@@ -637,7 +829,6 @@
           (archive)="archiveTrack($event)"
           (add)="addingTrack.set($event)"
           (delete)="deleteTrack($event)"
-          (tagSelected)="applyTag($event)"
         ></app-audio-list>
       </section>
     }

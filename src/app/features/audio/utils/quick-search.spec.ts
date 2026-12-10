@@ -1,5 +1,5 @@
 import { Track } from '../models/track';
-import { addRecentSearch, indexTracks, searchByName, searchTracks } from './quick-search';
+import { addRecentSearch, filterSearchTracks, indexTracks, searchByName, searchTracks, songTagChoices } from './quick-search';
 
 const t = (id: number, title: string, artist: string | null, album: string | null = null): Track =>
   ({ id, name: title, title, artist, album, secondaryTitle: null, tags: [] }) as unknown as Track;
@@ -17,6 +17,19 @@ describe('quick search', () => {
     expect(searchTracks(index, 'daft discovery').map((x) => x.id)).toEqual([1]);
     expect(searchTracks(index, 'arbol').map((x) => x.id)).toEqual([4]);
     expect(searchTracks(index, '   ')).toEqual([]);
+  });
+
+  it('finds a song by its tag and lists that tag once', () => {
+    const tagged = indexTracks([
+      { ...t(1, 'One More Time', 'Daft Punk', 'Discovery'), tags: ['Viaje'] },
+      { ...t(2, 'Around the World', 'Daft Punk'), tags: ['viaje'] },
+      t(3, 'Canción de Daft', 'Otro'),
+    ]);
+    expect(searchTracks(tagged, 'viaje').map((item) => item.id)).toEqual([1, 2]);
+    expect(songTagChoices(tagged.map((entry) => entry.track))).toEqual(['Viaje']);
+    expect(filterSearchTracks(tagged, '', 'Viaje').map((item) => item.id)).toEqual([1, 2]);
+    expect(filterSearchTracks(tagged, 'around', 'Viaje').map((item) => item.id)).toEqual([2]);
+    expect(filterSearchTracks(tagged, '', '')).toEqual([]);
   });
 
   it('matches names with prefix hits first', () => {

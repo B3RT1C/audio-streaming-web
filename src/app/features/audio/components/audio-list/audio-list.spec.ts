@@ -29,19 +29,14 @@ describe('AudioList', () => {
     fixture.detectChanges();
   });
 
-  it('shows title, secondary title, artist, album, duration and tags', () => {
+  it('shows title, secondary title, artist, album and duration', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Canción');
     expect(text).toContain('Song');
     expect(text).toContain('Artista');
     expect(text).toContain('Álbum');
     expect(text).toContain('2:05');
-    expect(text).toContain('Live');
-    const chip = fixture.nativeElement.querySelector('button[aria-label="Filtrar por Live"]') as HTMLButtonElement;
-    const picked: string[] = [];
-    fixture.componentInstance.tagSelected.subscribe((tag) => picked.push(tag));
-    chip.click();
-    expect(picked).toEqual(['Live']);
+    expect(fixture.nativeElement.querySelector('.tag-chip')).toBeNull();
   });
 
   it('renders only a window of a multi-thousand library', () => {
@@ -73,7 +68,7 @@ describe('AudioList', () => {
     expect(root.querySelector('.title')?.getAttribute('title')).toBe(solid);
     expect(root.querySelector('.alt')?.getAttribute('title')).toBe(spaced);
     expect(root.querySelector('.sub')?.getAttribute('title')).toBe(`${solid} · ${spaced}`);
-    expect(root.querySelector('.tag-chip')?.getAttribute('title')).toBe(`${solid} live`);
+    expect(root.querySelector('.tag-chip')).toBeNull();
     expect(root.textContent).toContain(solid);
     expect(root.textContent).toContain(spaced);
     expect(root.querySelector('button[aria-label="Más opciones"]')).not.toBeNull();

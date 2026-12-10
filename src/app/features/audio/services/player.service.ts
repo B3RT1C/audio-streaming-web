@@ -6,6 +6,14 @@ import {
   saveLoudnessSettings,
   trackGainDb,
 } from '../utils/loudness';
+import {
+  actionForInterruption,
+  appliedAction,
+  MixSettings,
+  readMixSettings,
+  saveMixSettings,
+  sessionTypeFor,
+} from '../utils/interrupt-policy';
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
 import {
@@ -56,6 +64,16 @@ export class PlayerService {
   static readonly MAX_AUTO_SKIPS = 3;
   /** True while we want audio, including when the phone pauses it with the screen off. */
   private intendedPlaying = false;
+  /** The platform paused us (call or another app) and we should not resume until it lets go. */
+  private interruptHold = false;
+  /** True after we reacted to an interruption, until the platform says it is over or the user stops. */
+  private interruptActive = false;
+  private interruptRetries = 0;
+  private interruptTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly MAX_INTERRUPT_RETRIES = 6;
+  /** Fraction of the current volume while another sound is ducking us. */
+  private static readonly DUCK_GAIN = 0.3;
+  private audioSessionBound = false;
   private hiddenRetries = 0;
   private hiddenRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly MAX_HIDDEN_RETRIES = 4;
@@ -163,10 +181,17 @@ export class PlayerService {
   readonly volume = signal(readVolume());
   /** «Igualar volumen» settings, per device. */
   readonly loudness = signal<LoudnessSettings>(readLoudnessSettings());
+  /** What to do when other audio, a call, or a notification takes the speakers. */
+  readonly mix = signal<MixSettings>(readMixSettings());
+  /** True while another sound should leave our music quieter. */
+  readonly ducked = signal(false);
   /** Level change applied to the current track, in dB (0 or negative). */
   readonly trackGainDb = computed(() => trackGainDb(this.current(), this.loudness()));
-  /** What `audio.volume` gets: the user's volume times the levelling gain. */
-  readonly effectiveVolume = computed(() => Math.min(1, Math.max(0, this.volume() * dbToGain(this.trackGainDb()))));
+  /** What `audio.volume` gets: the user's volume, the levelling gain, and a duck while something else sounds. */
+  readonly effectiveVolume = computed(() => {
+    const duck = this.ducked() ? PlayerService.DUCK_GAIN : 1;
+    return Math.min(1, Math.max(0, this.volume() * dbToGain(this.trackGainDb()) * duck));
+  });
   private readonly applyVolume = effect(() => {
     const value = this.effectiveVolume();
     if (this.audio) {
@@ -178,6 +203,13 @@ export class PlayerService {
     const next = normalizeLoudnessSettings({ ...this.loudness(), ...patch });
     this.loudness.set(next);
     saveLoudnessSettings(next);
+  }
+
+  setMix(patch: Partial<MixSettings>): void {
+    const next = { ...this.mix(), ...patch };
+    this.mix.set(next);
+    saveMixSettings(next);
+    this.applySessionType();
   }
 
   /** False where the page cannot change the volume (iOS ignores `audio.volume`): the slider is hidden. */
@@ -245,16 +277,25 @@ export class PlayerService {
       this.prefetchUpcoming();
     });
     audio.addEventListener('play', () => {
+      if (this.interruptHold && this.platformInterrupted()) {
+        audio.pause();
+        return;
+      }
       this.playing.set(true);
       this.publishPlaybackState();
     });
     audio.addEventListener('pause', () => {
       this.playing.set(false);
       this.publishPlaybackState();
-      // Some phones pause the element when the screen turns off. Keep going if we did not ask to stop.
-      if (this.intendedPlaying && document.visibilityState === 'hidden') {
-        this.retryHiddenPlay();
+      if (!this.intendedPlaying || audio.ended || audio.readyState === 0 || this.interruptHold) {
+        return;
       }
+      // A call or another app pauses us. The screen turning off is a different pause: keep going.
+      if (this.platformInterrupted() || document.visibilityState === 'visible') {
+        this.reactToInterruption();
+        return;
+      }
+      this.retryHiddenPlay();
     });
     audio.addEventListener('ended', () => {
       const position = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTime();
@@ -270,6 +311,7 @@ export class PlayerService {
       this.skipBrokenTrack();
     });
     this.installMediaSession();
+    this.installAudioSession();
     this.bindPageHide();
     this.report.retryPending();
     if (this.current()) {
@@ -543,7 +585,7 @@ export class PlayerService {
         return;
       }
       const audio = this.audio;
-      if (this.intendedPlaying && audio?.paused) {
+      if (this.intendedPlaying && audio?.paused && !this.interruptHold) {
         this.resume();
       }
     });
@@ -696,12 +738,22 @@ export class PlayerService {
     if (!audio) {
       return;
     }
+    this.interruptHold = false;
+    this.ducked.set(false);
     this.intendedPlaying = true;
+    this.applySessionType();
     this.publishMetadata();
     const pending = audio.play();
     if (pending && typeof pending.catch === 'function') {
       void pending.catch(() => {
-        if (this.intendedPlaying && document.visibilityState === 'hidden') {
+        if (!this.intendedPlaying) {
+          return;
+        }
+        if (this.interruptActive || this.platformInterrupted()) {
+          this.scheduleInterruptRetry();
+          return;
+        }
+        if (document.visibilityState === 'hidden') {
           this.retryHiddenPlay();
           return;
         }
@@ -732,6 +784,7 @@ export class PlayerService {
 
   private pause(): void {
     this.intendedPlaying = false;
+    this.clearInterruption();
     if (this.hiddenRetryTimer != null) {
       clearTimeout(this.hiddenRetryTimer);
       this.hiddenRetryTimer = null;
@@ -753,6 +806,121 @@ export class PlayerService {
     audio.removeAttribute('src');
     audio.load();
     this.publishMetadata();
+  }
+
+  private installAudioSession(): void {
+    const session = platformAudioSession();
+    if (!session || this.audioSessionBound) {
+      return;
+    }
+    this.audioSessionBound = true;
+    this.applySessionType();
+    session.addEventListener('statechange', () => {
+      if (session.state === 'interrupted') {
+        if (this.intendedPlaying) {
+          this.reactToInterruption();
+        }
+        return;
+      }
+      if (session.state === 'active' && this.interruptActive) {
+        this.endInterruption();
+      }
+    });
+  }
+
+  private applySessionType(): void {
+    const session = platformAudioSession();
+    if (!session) {
+      return;
+    }
+    const next = sessionTypeFor(this.mix());
+    if (session.type !== next) {
+      session.type = next;
+    }
+  }
+
+  private platformInterrupted(): boolean {
+    return platformAudioSession()?.state === 'interrupted';
+  }
+
+  private reactToInterruption(): void {
+    if (!this.intendedPlaying) {
+      return;
+    }
+    const session = sessionTypeFor(this.mix());
+    const chosen = appliedAction(
+      actionForInterruption(this.mix(), session),
+      this.volumeSupported(),
+      platformAudioSession() != null,
+    );
+    this.interruptActive = true;
+    this.applySessionType();
+    if (chosen === 'pause') {
+      this.interruptHold = true;
+      this.ducked.set(false);
+      this.audio?.pause();
+      this.playing.set(false);
+      return;
+    }
+    this.interruptHold = false;
+    if (chosen === 'duck') {
+      this.ducked.set(true);
+    }
+    this.playThroughInterruption();
+  }
+
+  private endInterruption(): void {
+    this.interruptActive = false;
+    this.interruptHold = false;
+    this.ducked.set(false);
+    this.clearInterruptTimer();
+    if (this.intendedPlaying && this.audio?.paused) {
+      this.resume();
+    }
+  }
+
+  private playThroughInterruption(): void {
+    const audio = this.audio;
+    if (!audio || !this.intendedPlaying || this.interruptHold) {
+      return;
+    }
+    const pending = audio.play();
+    if (pending && typeof pending.catch === 'function') {
+      void pending.catch(() => {
+        if (this.intendedPlaying && !this.interruptHold) {
+          this.scheduleInterruptRetry();
+        }
+      });
+    }
+  }
+
+  private scheduleInterruptRetry(): void {
+    if (this.interruptTimer != null || this.interruptRetries >= PlayerService.MAX_INTERRUPT_RETRIES) {
+      return;
+    }
+    this.interruptRetries += 1;
+    this.interruptTimer = setTimeout(() => {
+      this.interruptTimer = null;
+      if (!this.intendedPlaying || this.interruptHold || !this.audio?.paused) {
+        return;
+      }
+      this.playThroughInterruption();
+    }, 1000);
+  }
+
+  private clearInterruption(): void {
+    this.interruptActive = false;
+    this.interruptHold = false;
+    this.ducked.set(false);
+    this.interruptRetries = 0;
+    this.clearInterruptTimer();
+  }
+
+  private clearInterruptTimer(): void {
+    if (this.interruptTimer != null) {
+      clearTimeout(this.interruptTimer);
+      this.interruptTimer = null;
+    }
   }
 
   private installMediaSession(): void {
@@ -979,6 +1147,19 @@ export function detectVolumeSupport(make: () => HTMLMediaElement | null = defaul
 
 function defaultProbe(): HTMLMediaElement | null {
   return typeof document === 'undefined' ? null : document.createElement('audio');
+}
+
+interface PlatformAudioSession extends EventTarget {
+  type: string;
+  readonly state: string;
+}
+
+function platformAudioSession(): PlatformAudioSession | null {
+  if (typeof navigator === 'undefined') {
+    return null;
+  }
+  const session = (navigator as Navigator & { audioSession?: PlatformAudioSession }).audioSession;
+  return session ?? null;
 }
 
 function readStored(key: string): string | null {

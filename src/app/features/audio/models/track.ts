@@ -145,9 +145,8 @@ export function trackAlbum(track: Track | null | undefined): string {
 }
 
 /**
- * Tag names worth showing as chips. Hides link-only derived album tags and tags
- * that only repeat what the row already says (a single's album equal to its
- * title, or the artist name), so rows stay one line tall on phones.
+ * Tag names worth offering as search filters. Hides link-only tags and tags
+ * that only repeat the title or the artist.
  */
 export function visibleTagNames(track: Track | null | undefined): string[] {
   if (!track) {

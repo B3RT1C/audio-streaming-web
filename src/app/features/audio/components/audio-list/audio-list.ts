@@ -17,7 +17,6 @@ import {
   trackSecondary,
   trackSubtitle,
   trackTitle,
-  visibleTagNames,
 } from '../../models/track';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService } from '../../services/likes.service';
@@ -30,17 +29,11 @@ import { layoutRows, visibleRange } from '../../utils/virtual-window';
 export const VIRTUAL_THRESHOLD = 100;
 const ROW_BASE = 76;
 const ROW_ALT = 18;
-const TAGS_PER_LINE = 2;
-const TAG_LINE = 40;
 
 export function trackRowHeight(entry: TrackRow): number {
   let height = ROW_BASE;
   if (entry.track?.secondaryTitle?.trim()) {
     height += ROW_ALT;
-  }
-  const tagCount = visibleTagNames(entry.track).length;
-  if (tagCount > 0) {
-    height += 8 + Math.ceil(tagCount / TAGS_PER_LINE) * TAG_LINE;
   }
   return height;
 }
@@ -77,7 +70,6 @@ export class AudioList {
   readonly archive = output<Track>();
   readonly move = output<{ audioId: number; direction: -1 | 1 }>();
   readonly reordered = output<number[]>();
-  readonly tagSelected = output<string>();
 
   readonly menuId = signal<number | null>(null);
   private readonly player = inject(PlayerService);
@@ -88,7 +80,6 @@ export class AudioList {
   /** Short confirmation after a queue action. */
   readonly queueNotice = signal('');
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
-  protected readonly tagsOf = visibleTagNames;
   readonly dragOver = signal(-1);
   private readonly range = signal({ start: 0, end: 24 });
 
@@ -267,11 +258,6 @@ export class AudioList {
   requestAdd(track: Track): void {
     this.closeMenu();
     this.add.emit(track);
-  }
-
-  pickTag(tag: string, event: Event): void {
-    event.stopPropagation();
-    this.tagSelected.emit(tag);
   }
 
   onGripKey(index: number, event: KeyboardEvent): void {

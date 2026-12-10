@@ -27,8 +27,7 @@
   }
 
   &.archived {
-    .track-main,
-    .chips {
+    .track-main {
       opacity: 0.42;
     }
 
@@ -176,19 +175,6 @@
 .dur {
   color: var(--text-muted);
   font-size: var(--font-meta);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0.15rem 0.5rem 0.55rem 3.85rem;
-}
-
-li:has(.grip) .chips {
-  padding-left: calc(44px + 3.85rem);
 }
 
 .dur {
