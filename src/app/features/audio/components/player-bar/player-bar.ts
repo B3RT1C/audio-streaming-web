@@ -57,8 +57,11 @@ export class PlayerBar implements AfterViewInit {
 
   /** Small JPEG for the mini player; the full view uses the original picture. */
   readonly thumbUrl = computed(() => {
-    const url = this.coverUrl();
-    return url ? `${url}?size=128` : null;
+    const track = this.player.current();
+    if (!track || this.missingCovers().has(track.id)) {
+      return null;
+    }
+    return `${this.resolver.resolveCoverUrl(track.id)}?size=128`;
   });
 
   coverFailed(): void {
