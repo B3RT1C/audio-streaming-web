@@ -7,6 +7,7 @@ import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
 import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/queue-source';
+import { songDragChoice } from '../../utils/song-drag';
 
 @Component({
   selector: 'app-player-bar',
@@ -218,7 +219,13 @@ export class PlayerBar implements AfterViewInit {
   /** Re-read every 20 s so the remaining minutes stay roughly current while the sheet is open. */
   private readonly sleepTick = signal(Date.now());
   private readonly sleepClock = setInterval(() => this.sleepTick.set(Date.now()), 20_000);
-  private readonly stopSleepClock = inject(DestroyRef).onDestroy(() => clearInterval(this.sleepClock));
+  private readonly stopSleepClock = inject(DestroyRef).onDestroy(() => {
+    clearInterval(this.sleepClock);
+    this.detachSongDrag();
+    if (this.dragTimer != null) {
+      clearTimeout(this.dragTimer);
+    }
+  });
   readonly sleepText = computed(() => this.player.sleepLabel(this.sleepTick()));
   readonly sleepBadge = computed(() => {
     const mode = this.player.sleepMode();
@@ -312,8 +319,13 @@ export class PlayerBar implements AfterViewInit {
 
   /** Swipe down from the top of «Reproduciendo» (not inside the queue list) closes it. */
   onFullSwipeEnd(event: TouchEvent): void {
+    if (this.songDragHorizontal) {
+      this.songDragHorizontal = false;
+      this.swipeY = null;
+      return;
+    }
     const target = event.target as HTMLElement | null;
-    if (target?.closest?.('.queue-scroll, input[type="range"]')) {
+    if (target?.closest?.('.queue-scroll, input[type="range"], .song-drag')) {
       this.swipeY = null;
       return;
     }
@@ -326,6 +338,122 @@ export class PlayerBar implements AfterViewInit {
     if (dy != null && dy > 90) {
       this.close();
     }
+  }
+
+  readonly dragX = signal(0);
+  readonly songDragging = signal(false);
+  private songDrag: { id: number; x: number; y: number; axis: 'undecided' | 'x' | 'y' } | null = null;
+  private songDragHorizontal = false;
+  private dragSurface: HTMLElement | null = null;
+  private dragTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onWindowDragMove = (event: PointerEvent) => this.onSongDragMove(event);
+  private readonly onWindowDragUp = (event: PointerEvent) => {
+    this.onSongDragEnd(event);
+    this.detachSongDrag();
+  };
+  private readonly onWindowDragCancel = (event: PointerEvent) => {
+    this.onSongDragCancel(event);
+    this.detachSongDrag();
+  };
+
+  onSongDragStart(event: PointerEvent): void {
+    if (event.button !== 0 || !this.player.current() || this.dragTimer != null) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, label')) {
+      return;
+    }
+    event.preventDefault();
+    this.detachSongDrag();
+    this.dragSurface = event.currentTarget as HTMLElement | null;
+    this.songDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'undecided' };
+    window.addEventListener('pointermove', this.onWindowDragMove);
+    window.addEventListener('pointerup', this.onWindowDragUp);
+    window.addEventListener('pointercancel', this.onWindowDragCancel);
+  }
+
+  onSongDragMove(event: PointerEvent): void {
+    const drag = this.songDrag;
+    if (!drag || event.pointerId !== drag.id) {
+      return;
+    }
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (drag.axis === 'undecided') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+        return;
+      }
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (drag.axis !== 'x') {
+        this.detachSongDrag();
+        this.songDrag = null;
+        return;
+      }
+      this.songDragHorizontal = true;
+      this.songDragging.set(true);
+      const surface = this.dragSurface;
+      if (surface && typeof surface.setPointerCapture === 'function') {
+        try {
+          surface.setPointerCapture(event.pointerId);
+        } catch {
+          // Window listeners still follow the pointer.
+        }
+      }
+    }
+    if (drag.axis !== 'x') {
+      return;
+    }
+    this.dragX.set(dx);
+  }
+
+  private detachSongDrag(): void {
+    window.removeEventListener('pointermove', this.onWindowDragMove);
+    window.removeEventListener('pointerup', this.onWindowDragUp);
+    window.removeEventListener('pointercancel', this.onWindowDragCancel);
+    this.dragSurface = null;
+  }
+
+  onSongDragEnd(event: PointerEvent): void {
+    const drag = this.songDrag;
+    if (!drag || event.pointerId !== drag.id) {
+      return;
+    }
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    const horizontal = drag.axis === 'x';
+    this.songDrag = null;
+    this.songDragging.set(false);
+    if (!horizontal) {
+      this.dragX.set(0);
+      return;
+    }
+    const choice = songDragChoice(dx, dy);
+    if (choice == null) {
+      this.dragX.set(0);
+      return;
+    }
+    this.dragX.set(choice === 'next' ? -360 : 360);
+    this.dragTimer = setTimeout(() => {
+      this.dragTimer = null;
+      this.songDragging.set(true);
+      this.dragX.set(0);
+      if (choice === 'next') {
+        this.player.next();
+      } else {
+        this.player.previous();
+      }
+      queueMicrotask(() => this.songDragging.set(false));
+    }, 160);
+  }
+
+  onSongDragCancel(event: PointerEvent): void {
+    if (!this.songDrag || event.pointerId !== this.songDrag.id) {
+      return;
+    }
+    this.songDrag = null;
+    this.songDragging.set(false);
+    this.dragX.set(0);
   }
 
   private swipeDelta(event: TouchEvent): number | null {

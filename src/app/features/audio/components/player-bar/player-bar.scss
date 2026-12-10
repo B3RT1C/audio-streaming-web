@@ -380,10 +380,28 @@ svg {
 }
 
 .full-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: none;
   min-width: 0;
+}
+
+.song-drag {
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  transition: transform 180ms ease;
+
+  img {
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+
+  &.dragging {
+    transition: none;
+    cursor: grabbing;
+  }
 }
 
 .stage-art {
@@ -521,9 +539,15 @@ svg {
 }
 
 .full-volume-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: 2;
   justify-content: center;
   width: min(16rem, 100%);
-  margin: 0 auto 0.45rem;
+  margin: 0;
+  transform: translate(-50%, calc(100% + 0.35rem));
+  background: #070708;
 }
 
 .full-volume {

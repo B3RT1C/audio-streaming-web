@@ -136,6 +136,12 @@
       </div>
     </header>
     <div class="full-main">
+    <div
+      class="song-drag"
+      [class.dragging]="songDragging()"
+      [style.transform]="dragX() ? 'translate3d(' + dragX() + 'px, 0, 0)' : null"
+      (pointerdown)="onSongDragStart($event)"
+    >
     <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</div>
     <div class="full-head">
       <div class="full-copy">
@@ -172,6 +178,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
         }
       </button>
+    </div>
     </div>
     <label class="seek seek-lg">
       <input type="range" min="0" [max]="player.duration() || 0" [value]="player.currentTime()" [disabled]="!player.current()" aria-label="Posición de la canción" (input)="onSeek($event)">

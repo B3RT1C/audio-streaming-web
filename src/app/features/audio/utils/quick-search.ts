@@ -1,4 +1,4 @@
-import { Track, trackAlbum, trackSecondary, trackTitle } from '../models/track';
+import { Track, trackAlbum, trackSecondary, trackTitle, visibleTagNames } from '../models/track';
 
 /** Search tab: instant, client-side search over what is already loaded. Library filters stay separate. */
 export const RECENT_SEARCHES_KEY = 'audio-streaming.recent-searches';
@@ -21,17 +21,48 @@ export interface IndexedTrack {
   track: Track;
   text: string;
   title: string;
+  /** Folded names of the tags offered as search filters. */
+  tags: string[];
 }
 
 export function indexTracks(tracks: readonly Track[]): IndexedTrack[] {
   return tracks.map((track) => {
     const title = foldText(trackTitle(track));
+    const tags = visibleTagNames(track).map((name) => foldText(name)).filter(Boolean);
     return {
       track,
       title,
-      text: [title, foldText(trackSecondary(track)), foldText(track.artist), foldText(trackAlbum(track))].join(' '),
+      tags,
+      text: [title, foldText(trackSecondary(track)), foldText(track.artist), foldText(trackAlbum(track)), ...tags].join(' '),
     };
   });
+}
+
+/** Unique visible tag names, accent-insensitive, in Spanish sort order. */
+export function songTagChoices(tracks: readonly Track[]): string[] {
+  const seen = new Map<string, string>();
+  for (const track of tracks) {
+    for (const tag of visibleTagNames(track)) {
+      const key = foldText(tag);
+      if (key && !seen.has(key)) {
+        seen.set(key, tag);
+      }
+    }
+  }
+  return [...seen.values()].sort((left, right) => left.localeCompare(right, 'es'));
+}
+
+/**
+ * Songs for Buscar. An empty query returns nothing unless a tag is selected,
+ * in which case every song with that tag is returned (capped).
+ */
+export function filterSearchTracks(index: readonly IndexedTrack[], query: string, tag: string, limit = 200): Track[] {
+  const key = foldText(tag);
+  const scoped = key ? index.filter((entry) => entry.tags.includes(key)) : index;
+  if (!query.trim()) {
+    return key ? scoped.slice(0, limit).map((entry) => entry.track) : [];
+  }
+  return searchTracks(scoped, query, limit);
 }
 
 /** Every term must appear; titles that start with the query rank first, then title hits, then the rest. */
