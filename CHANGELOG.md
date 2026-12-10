@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.10
+
+- Despliegue: el build de producción pone siempre `<base href="/musica/">` (`baseHref` en `angular.json`), así que ya no hay que acordarse de `--base-href /musica/`. Al final de `npm run build` se ejecuta `scripts/ci/check-base-href.mjs`, que falla si el `index.html` generado no apunta a `/musica/` o carga archivos desde la raíz. Antes de copiar la web al mini PC, comprobar también el `index.html` que se va a copiar con `npm run check:base-href -- <ruta>`. La pantalla en negro del 10 dic (0.6.9) salió de un build sin ese `--base-href`.
+
 ## 0.6.9
 
 - Arreglado: carátulas que no salían en el reproductor (barra inferior y reproductor ampliado). La miniatura de la barra pedía la imagen con la dirección mal formada (`?size=512?size=128`), el servidor respondía 400 y la app daba la carátula por inexistente para esa canción, también en la vista ampliada, donde se quedaba el dibujo con las iniciales. Ahora cada imagen lleva un solo `size`. Las listas, playlists y la carátula de la pantalla de bloqueo ya funcionaban.

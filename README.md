@@ -30,6 +30,8 @@ La interfaz queda en `http://localhost:4200`. En local, la API se pide a `http:/
 | `npm test` | Tests unitarios |
 | `node scripts/ci/check-api-contract.mjs` | Comprueba las rutas del cliente |
 
+El build de producción sale con `<base href="/musica/">`, la ruta bajo la que se sirve en el mini PC (`:8088/musica/`). `npm run build` termina con `scripts/ci/check-base-href.mjs` y falla si el `index.html` generado no lo tiene. Para revisar un `index.html` ya desplegado o preparado: `npm run check:base-href -- <ruta al index.html>`.
+
 ## Funcionalidad 0.5.0
 
 - El reproductor acumula el tiempo que el audio avanza de verdad. Pausar no suma, y saltar hacia delante tampoco: solo cuenta el tramo reproducido.
