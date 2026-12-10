@@ -41,6 +41,9 @@ export interface DiscoverKeyPatch {
   soundcloudClientSecret?: string;
   youtubeClientId?: string;
   youtubeClientSecret?: string;
+  spotifyRefreshToken?: string;
+  youtubeRefreshToken?: string;
+  soundcloudRefreshToken?: string;
 }
 
 @Injectable({

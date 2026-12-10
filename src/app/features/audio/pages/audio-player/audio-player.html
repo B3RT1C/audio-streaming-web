@@ -196,9 +196,11 @@
                     <span class="chip-count">{{ tag.count }}</span>
                   }
                 </button>
-              } @empty {
+            } @empty {
+              @if (tagListQuery().trim()) {
                 <p class="hint">Ninguna etiqueta con ese nombre</p>
               }
+            }
             </div>
             </div>
           </div>
@@ -582,7 +584,7 @@
         </section>
         <section class="settings-box" aria-labelledby="discover-title">
           <h2 id="discover-title" class="group-title">Spotify, YouTube y SoundCloud</h2>
-          <p class="hint">Conectar abre el login oficial y deja buscar canciones y ver novedades. No se descarga el audio. Si todavía no hay una aplicación creada, ese login lleva a crearla.</p>
+          <p class="hint">Conectar no puede leer tu app del panel. En Spotify abre «Organizador playlists», copia el Client ID y el Client Secret, y pégalos en Configurar. En Redirect URIs de esa app añade la dirección que sale al abrir el formulario. Si ya tienes un token de tu script, pégalo también. No se descarga el audio.</p>
           <div class="setting-choice">
             <span class="setting-copy">
               <span class="setting-title">Spotify</span>
@@ -592,9 +594,22 @@
               @if (discoverLinked('spotify')) {
                 <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('spotify')">Desconectar</button>
               }
+              <button type="button" class="btn btn-ghost" (click)="toggleManual('spotify')">{{ manualSource() === 'spotify' ? 'Ocultar' : 'Configurar' }}</button>
               <a class="btn btn-primary connect-link" [href]="discoverConnectHref('spotify')">Conectar</a>
             </span>
           </div>
+          @if (manualSource() === 'spotify') {
+            <div class="key-block">
+              <p class="hint">Vuelta del login: {{ discoverCallback('spotify') }}</p>
+              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" [value]="spotifyClientId()" (input)="spotifyClientId.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="Spotify Client Secret" [value]="spotifyClientSecret()" (input)="spotifyClientSecret.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Token, si ya lo tienes" aria-label="Token de Spotify" [value]="spotifyRefreshToken()" (input)="spotifyRefreshToken.set(inputValue($event))">
+              <div class="connect-actions">
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.spotify" (click)="clearDiscoverKeys('spotify')">Quitar</button>
+                <button type="button" class="btn btn-primary" [disabled]="discoverSaving()" (click)="saveDiscoverKeys()">{{ discoverSaving() ? 'Guardando…' : 'Guardar' }}</button>
+              </div>
+            </div>
+          }
           <div class="setting-choice">
             <span class="setting-copy">
               <span class="setting-title">YouTube</span>
@@ -604,9 +619,23 @@
               @if (discoverLinked('youtube')) {
                 <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('youtube')">Desconectar</button>
               }
+              <button type="button" class="btn btn-ghost" (click)="toggleManual('youtube')">{{ manualSource() === 'youtube' ? 'Ocultar' : 'Configurar' }}</button>
               <a class="btn btn-primary connect-link" [href]="discoverConnectHref('youtube')">Conectar</a>
             </span>
           </div>
+          @if (manualSource() === 'youtube') {
+            <div class="key-block">
+              <p class="hint">Vuelta del login: {{ discoverCallback('youtube') }}</p>
+              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="YouTube Client ID" [value]="youtubeClientId()" (input)="youtubeClientId.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="YouTube Client Secret" [value]="youtubeClientSecret()" (input)="youtubeClientSecret.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="API key" aria-label="YouTube API key" [value]="youtubeApiKey()" (input)="youtubeApiKey.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Token, si ya lo tienes" aria-label="Token de YouTube" [value]="youtubeRefreshToken()" (input)="youtubeRefreshToken.set(inputValue($event))">
+              <div class="connect-actions">
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.youtube" (click)="clearDiscoverKeys('youtube')">Quitar</button>
+                <button type="button" class="btn btn-primary" [disabled]="discoverSaving()" (click)="saveDiscoverKeys()">{{ discoverSaving() ? 'Guardando…' : 'Guardar' }}</button>
+              </div>
+            </div>
+          }
           <div class="setting-choice">
             <span class="setting-copy">
               <span class="setting-title">SoundCloud</span>
@@ -616,47 +645,21 @@
               @if (discoverLinked('soundcloud')) {
                 <button type="button" class="text-action" [disabled]="discoverSaving()" (click)="disconnectDiscover('soundcloud')">Desconectar</button>
               }
+              <button type="button" class="btn btn-ghost" (click)="toggleManual('soundcloud')">{{ manualSource() === 'soundcloud' ? 'Ocultar' : 'Configurar' }}</button>
               <a class="btn btn-primary connect-link" [href]="discoverConnectHref('soundcloud')">Conectar</a>
             </span>
           </div>
-          <button type="button" class="btn btn-ghost" (click)="manualKeysOpen.set(!manualKeysOpen())">{{ manualKeysOpen() ? 'Ocultar claves' : 'Poner las claves a mano' }}</button>
-          @if (manualKeysOpen()) {
+          @if (manualSource() === 'soundcloud') {
             <div class="key-block">
-              <div class="setting-choice">
-                <span class="setting-copy">
-                  <span class="setting-title">Spotify</span>
-                  <span class="setting-sub">Client ID y Client Secret. La vuelta del login es {{ discoverCallback('spotify') }}.</span>
-                </span>
-                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.spotify" (click)="clearDiscoverKeys('spotify')">Quitar</button>
-              </div>
-              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="Spotify Client ID" [value]="spotifyClientId()" (input)="spotifyClientId.set(inputValue($event))">
-              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="Spotify Client Secret" [value]="spotifyClientSecret()" (input)="spotifyClientSecret.set(inputValue($event))">
-            </div>
-            <div class="key-block">
-              <div class="setting-choice">
-                <span class="setting-copy">
-                  <span class="setting-title">YouTube</span>
-                  <span class="setting-sub">Client ID de Google para el login, o una API key. La vuelta es {{ discoverCallback('youtube') }}.</span>
-                </span>
-                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.youtube" (click)="clearDiscoverKeys('youtube')">Quitar</button>
-              </div>
-              <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="YouTube Client ID" [value]="youtubeClientId()" (input)="youtubeClientId.set(inputValue($event))">
-              <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="YouTube Client Secret" [value]="youtubeClientSecret()" (input)="youtubeClientSecret.set(inputValue($event))">
-              <input class="field-input" type="password" autocomplete="off" placeholder="API key" aria-label="YouTube API key" [value]="youtubeApiKey()" (input)="youtubeApiKey.set(inputValue($event))">
-            </div>
-            <div class="key-block">
-              <div class="setting-choice">
-                <span class="setting-copy">
-                  <span class="setting-title">SoundCloud</span>
-                  <span class="setting-sub">Client ID y Client Secret. La vuelta del login es {{ discoverCallback('soundcloud') }}.</span>
-                </span>
-                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.soundcloud" (click)="clearDiscoverKeys('soundcloud')">Quitar</button>
-              </div>
+              <p class="hint">Vuelta del login: {{ discoverCallback('soundcloud') }}</p>
               <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="Client ID" aria-label="SoundCloud Client ID" [value]="soundcloudClientId()" (input)="soundcloudClientId.set(inputValue($event))">
               <input class="field-input" type="password" autocomplete="off" placeholder="Client Secret" aria-label="SoundCloud Client Secret" [value]="soundcloudClientSecret()" (input)="soundcloudClientSecret.set(inputValue($event))">
+              <input class="field-input" type="password" autocomplete="off" placeholder="Token, si ya lo tienes" aria-label="Token de SoundCloud" [value]="soundcloudRefreshToken()" (input)="soundcloudRefreshToken.set(inputValue($event))">
+              <div class="connect-actions">
+                <button type="button" class="text-action" [disabled]="discoverSaving() || !discoverSetup()?.soundcloud" (click)="clearDiscoverKeys('soundcloud')">Quitar</button>
+                <button type="button" class="btn btn-primary" [disabled]="discoverSaving()" (click)="saveDiscoverKeys()">{{ discoverSaving() ? 'Guardando…' : 'Guardar' }}</button>
+              </div>
             </div>
-            <button type="button" class="btn btn-ghost" [disabled]="discoverSaving()" (click)="saveDiscoverKeys()">{{ discoverSaving() ? 'Guardando…' : 'Guardar claves' }}</button>
-            <p class="hint">La clave se queda en el servidor y no se vuelve a mostrar. Si ya está puesta, el campo vacío no la cambia.</p>
           }
           @if (discoverKeyNote()) {
             <p class="hint" role="status">{{ discoverKeyNote() }}</p>

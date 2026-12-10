@@ -55,15 +55,17 @@ describe('AudioPlayer', () => {
     expect(text).toContain('Night');
     expect(text).toContain('Luna');
     expect(text).toContain('Azul');
-    expect(text).toContain('Directo');
+    expect(text).not.toContain('Directo');
     expect(text).toContain('1:35');
     fixture.componentInstance.showSection('search');
+    http.match((request) => request.url.includes('/stats/')).forEach((request) => request.flush([]));
+    http.expectOne((request) => request.method === 'GET' && request.url.includes('/tags')).flush([]);
     http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/artists')).flush([
       { id: 4, name: 'Luna', audioCount: 9, tags: [] },
     ]);
     fixture.detectChanges();
     const search = fixture.nativeElement.querySelector('.search-box input[type="search"]') as HTMLInputElement;
-    expect(search.placeholder).toBe('Canciones, artistas o playlists');
+    expect(search.placeholder).toBe('Canciones, artistas, playlists o etiquetas');
     fixture.componentInstance.searchText.set('luna');
     fixture.detectChanges();
     const found = fixture.nativeElement.textContent as string;
@@ -77,6 +79,7 @@ describe('AudioPlayer', () => {
     const chip = fixture.nativeElement.querySelector('.playlist-chip') as HTMLElement;
     expect(chip.textContent).toContain('Viaje');
     expect(chip.textContent).toContain('9');
+    http.match((request) => request.url.includes('/tag-types')).forEach((request) => request.flush([]));
   });
 
   it('plays a playlist from its detail, using nested audio and position order with gaps', () => {
@@ -126,7 +129,7 @@ describe('AudioPlayer', () => {
     expect(text.indexOf('Amanecer')).toBeGreaterThan(-1);
     expect(text.indexOf('Amanecer')).toBeLessThan(text.indexOf('Noche'));
     expect(text).toContain('Night');
-    expect(text).toContain('Directo');
+    expect(text).not.toContain('Directo');
     expect(text).toContain('2 canciones');
     const chip = fixture.nativeElement.querySelector('.playlist-chip') as HTMLElement;
     expect(chip.textContent).toContain('2');

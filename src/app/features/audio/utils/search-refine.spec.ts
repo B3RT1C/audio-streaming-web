@@ -1,5 +1,5 @@
 import { Track } from '../models/track';
-import { applySearchRefine, buildSearchTagList, EMPTY_SEARCH_REFINE, filterSearchTags, searchRefineActive } from './search-refine';
+import { applySearchRefine, buildSearchTagList, EMPTY_SEARCH_REFINE, filterSearchTags, searchRefineActive, shownSearchTags } from './search-refine';
 
 const track = (id: number, minutes: number, archived = false): Track =>
   ({ id, name: 'a', title: 'A', artist: null, album: null, durationSeconds: minutes * 60, archived, tags: [] }) as unknown as Track;
@@ -43,5 +43,19 @@ describe('search refine', () => {
     expect(filterSearchTags(tags, 'co').map((tag) => tag.name)).toEqual(['Costa']);
     expect(filterSearchTags(tags, 'viaje').map((tag) => tag.name)).toEqual(['Viaje']);
     expect(filterSearchTags(tags, 'noche')).toEqual([]);
+  });
+
+  it('shows the selected tag and the last five searches', () => {
+    const tags = ['Ciudad', 'Costa', 'Taller', 'Viaje', 'Noche', 'Mar', 'Eco'].map((name) => ({ name }));
+    expect(shownSearchTags(tags, ['Eco', 'Mar', 'Noche', 'Taller', 'Costa', 'Ciudad'], 'Viaje').map((tag) => tag.name)).toEqual([
+      'Viaje',
+      'Eco',
+      'Mar',
+      'Noche',
+      'Taller',
+      'Costa',
+    ]);
+    expect(shownSearchTags(tags, ['Viaje', 'Costa'], 'Viaje').map((tag) => tag.name)).toEqual(['Viaje', 'Costa']);
+    expect(shownSearchTags(tags, [], '')).toEqual([]);
   });
 });

@@ -61,7 +61,11 @@ import {
   applySearchRefine,
   buildSearchTagList,
   EMPTY_SEARCH_REFINE,
+  addRecentTag,
   filterSearchTags,
+  readRecentTags,
+  saveRecentTags,
+  shownSearchTags,
   ListenStat,
   SearchRefine,
   searchRefineActive,
@@ -441,7 +445,13 @@ export class AudioPlayer implements OnInit {
     ),
   );
   readonly tagListQuery = signal('');
-  readonly visibleSearchTags = computed(() => filterSearchTags(this.searchTagList(), this.tagListQuery()));
+  readonly recentTags = signal<string[]>(readRecentTags());
+  readonly visibleSearchTags = computed(() => {
+    const query = this.tagListQuery().trim();
+    return query
+      ? filterSearchTags(this.searchTagList(), query)
+      : shownSearchTags(this.searchTagList(), this.recentTags(), this.searchTag());
+  });
   readonly searchRefine = signal<SearchRefine>({ ...EMPTY_SEARCH_REFINE });
   readonly searchPeriod = signal<StatsPreset>('all');
   readonly listenStats = signal<ReadonlyMap<number, ListenStat>>(new Map());
@@ -490,11 +500,22 @@ export class AudioPlayer implements OnInit {
     const choice = exact.length === 1 ? exact[0] : visible.length === 1 ? visible[0] : null;
     if (choice) {
       this.searchTag.set(choice.name);
+      this.rememberTag(choice.name);
     }
   }
 
   toggleSearchTag(tag: string): void {
-    this.searchTag.update((current) => (foldText(current) === foldText(tag) ? '' : tag));
+    const turningOff = foldText(this.searchTag()) === foldText(tag);
+    this.searchTag.set(turningOff ? '' : tag);
+    if (!turningOff) {
+      this.rememberTag(tag);
+    }
+  }
+
+  private rememberTag(name: string): void {
+    const next = addRecentTag(this.recentTags(), name);
+    this.recentTags.set(next);
+    saveRecentTags(next);
   }
 
   isSearchTag(tag: string): boolean {
@@ -544,7 +565,10 @@ export class AudioPlayer implements OnInit {
   readonly soundcloudClientSecret = signal('');
   readonly youtubeClientId = signal('');
   readonly youtubeClientSecret = signal('');
-  readonly manualKeysOpen = signal(false);
+  readonly spotifyRefreshToken = signal('');
+  readonly youtubeRefreshToken = signal('');
+  readonly soundcloudRefreshToken = signal('');
+  readonly manualSource = signal<'' | 'spotify' | 'youtube' | 'soundcloud'>('');
   private externalTimer: ReturnType<typeof setTimeout> | null = null;
   private externalSeq = 0;
 
@@ -1002,11 +1026,18 @@ export class AudioPlayer implements OnInit {
     put(this.youtubeClientSecret(), 'youtubeClientSecret');
     put(this.soundcloudClientId(), 'soundcloudClientId');
     put(this.soundcloudClientSecret(), 'soundcloudClientSecret');
+    put(this.spotifyRefreshToken(), 'spotifyRefreshToken');
+    put(this.youtubeRefreshToken(), 'youtubeRefreshToken');
+    put(this.soundcloudRefreshToken(), 'soundcloudRefreshToken');
     if (Object.keys(patch).length === 0) {
       this.discoverKeyNote.set('Escribe una clave nueva, o pulsa Quitar.');
       return;
     }
     this.writeDiscoverKeys(patch, 'Guardado. Ya se puede buscar fuera de la biblioteca.');
+  }
+
+  toggleManual(source: 'spotify' | 'youtube' | 'soundcloud'): void {
+    this.manualSource.update((current) => (current === source ? '' : source));
   }
 
   discoverConnectHref(source: 'spotify' | 'youtube' | 'soundcloud'): string {
@@ -1063,10 +1094,10 @@ export class AudioPlayer implements OnInit {
   clearDiscoverKeys(source: 'spotify' | 'youtube' | 'soundcloud'): void {
     const patch: DiscoverKeyPatch =
       source === 'spotify'
-        ? { spotifyClientId: '', spotifyClientSecret: '' }
+        ? { spotifyClientId: '', spotifyClientSecret: '', spotifyRefreshToken: '' }
         : source === 'youtube'
-          ? { youtubeApiKey: '', youtubeClientId: '', youtubeClientSecret: '' }
-          : { soundcloudClientId: '', soundcloudClientSecret: '' };
+          ? { youtubeApiKey: '', youtubeClientId: '', youtubeClientSecret: '', youtubeRefreshToken: '' }
+          : { soundcloudClientId: '', soundcloudClientSecret: '', soundcloudRefreshToken: '' };
     this.writeDiscoverKeys(patch, 'Quitado.');
   }
 
@@ -1085,6 +1116,9 @@ export class AudioPlayer implements OnInit {
           this.youtubeClientSecret.set('');
           this.soundcloudClientId.set('');
           this.soundcloudClientSecret.set('');
+          this.spotifyRefreshToken.set('');
+          this.youtubeRefreshToken.set('');
+          this.soundcloudRefreshToken.set('');
           this.discoverKeyNote.set(done);
           this.discoverSaving.set(false);
         },
