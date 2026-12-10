@@ -123,6 +123,16 @@
         } @else if (playlistOfflineCount() > 0) {
           <p class="offline-status">{{ playlistOfflineCount() }} de {{ playlistEntries().length }} disponibles sin conexión</p>
         }
+        <div class="list-tools">
+          <label class="sort-row">
+            <span>Ordenar</span>
+            <select [value]="reordering() ? 'manual' : playlistSort()" (change)="onPlaylistSort($event)" aria-label="Ordenar la playlist">
+              @for (option of playlistSortOptions; track option.value) {
+                <option [value]="option.value" [selected]="option.value === (reordering() ? 'manual' : playlistSort())">{{ option.label }}</option>
+              }
+            </select>
+          </label>
+        </div>
         <app-audio-list
           [entries]="playlistEntries()"
           [selectedId]="player.current()?.id ?? -1"
