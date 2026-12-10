@@ -3,6 +3,8 @@
 ## 0.6.9
 
 - Arreglado: carátulas que no salían en el reproductor (barra inferior y reproductor ampliado). La miniatura de la barra pedía la imagen con la dirección mal formada (`?size=512?size=128`), el servidor respondía 400 y la app daba la carátula por inexistente para esa canción, también en la vista ampliada, donde se quedaba el dibujo con las iniciales. Ahora cada imagen lleva un solo `size`. Las listas, playlists y la carátula de la pantalla de bloqueo ya funcionaban.
+- Errores de reproducción: ahora se registran con el código real del navegador (`MediaError`: 2 red, 3 descodificación, 4 formato o fichero no disponible), la canción, la dirección del audio sin parámetros, la posición, el estado de red y de la pestaña. Salen en la consola (`[audio] playback error`) y se guardan las últimas 50 en el navegador (`localStorage`, clave `audio-playback-errors`). El aviso muestra el código, por ejemplo «No se pudo reproducir esta canción. (código 2)».
+- Si el navegador corta la descarga (red o descodificación), la app recarga la misma canción desde donde iba, hasta 2 veces, antes de saltar a la siguiente. El aviso se quita solo cuando vuelve a sonar. Un `play()` cancelado por una carga nueva (`AbortError`) ya no se cuenta como fallo.
 
 ## 0.6.8
 

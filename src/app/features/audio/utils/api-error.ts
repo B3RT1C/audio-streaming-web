@@ -84,8 +84,9 @@ export function toUserMessage(operation: ApiOperation, err: unknown): string {
   return OPERATION_FALLBACKS[operation];
 }
 
-export function playbackErrorMessage(): string {
-  return CODE_MESSAGES['PLAYBACK_ERROR'];
+export function playbackErrorMessage(code = 0): string {
+  const base = CODE_MESSAGES['PLAYBACK_ERROR'];
+  return code > 0 ? `${base} (código ${code})` : base;
 }
 
 export function codeMessage(code: ApiErrorCode): string {
