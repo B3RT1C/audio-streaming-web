@@ -1,14 +1,15 @@
 {
   "name": "music-streaming-web",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && node scripts/ci/check-base-href.mjs",
+    "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test --watch=false",
     "e2e": "playwright test",
-    "check:base-href": "node scripts/ci/check-base-href.mjs"
+    "check:base-href": "node scripts/ci/check-base-href.mjs",
+    "build:server": "ng build --configuration production,server && node scripts/ci/check-base-href.mjs"
   },
   "prettier": {
     "printWidth": 100,

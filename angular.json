@@ -53,13 +53,15 @@
                   "maximumError": "20kB"
                 }
               ],
-              "outputHashing": "all",
-              "baseHref": "/musica/"
+              "outputHashing": "all"
             },
             "development": {
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "server": {
+              "baseHref": "/musica/"
             }
           },
           "defaultConfiguration": "production"
