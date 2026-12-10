@@ -30,7 +30,7 @@ La interfaz queda en `http://localhost:4200`. En local, la API se pide a `http:/
 | `npm test` | Tests unitarios |
 | `node scripts/ci/check-api-contract.mjs` | Comprueba las rutas del cliente |
 
-El build de producción sale con `<base href="/musica/">`, la ruta bajo la que se sirve en el mini PC (`:8088/musica/`). `npm run build` termina con `scripts/ci/check-base-href.mjs` y falla si el `index.html` generado no lo tiene. Para revisar un `index.html` ya desplegado o preparado: `npm run check:base-href -- <ruta al index.html>`.
+Para el mini PC, donde la web se sirve bajo `/musica/` (`:8088/musica/`), usa `npm run build:server`: pone `<base href="/musica/">` y falla si el `index.html` generado no lo tiene. `npm run build` sale con `<base href="/">`, que es lo que necesita la app de escritorio (Tauri).
 
 ## Funcionalidad 0.5.0
 
