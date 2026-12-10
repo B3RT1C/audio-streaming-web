@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.9
+
+- Arreglado: carátulas que no salían en el reproductor (barra inferior y reproductor ampliado). La miniatura de la barra pedía la imagen con la dirección mal formada (`?size=512?size=128`), el servidor respondía 400 y la app daba la carátula por inexistente para esa canción, también en la vista ampliada, donde se quedaba el dibujo con las iniciales. Ahora cada imagen lleva un solo `size`. Las listas, playlists y la carátula de la pantalla de bloqueo ya funcionaban.
+
 ## 0.6.8
 
 - Archivar canciones en revisión: «Archivar» / «Quitar del archivo» en el menú de cada canción. Siguen en la biblioteca, marcadas, pero no entran en las colas al pulsar una canción, en «Aleatorio», en las estanterías de Inicio ni con el botón de reproducir de una playlist; la que se pulsa a propósito sí suena. Requiere backend 0.5.8.

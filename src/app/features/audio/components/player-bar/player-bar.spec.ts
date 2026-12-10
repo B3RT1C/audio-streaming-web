@@ -112,4 +112,15 @@ describe('PlayerBar', () => {
     expect(fixture.componentInstance.queueStart()).toBe(147);
     expect(list.scrollTop).toBe(147 * 58);
   });
+
+  it('asks for each cover with a single size parameter, so the thumbnails and the full picture load', () => {
+    const { fixture } = setup(true);
+    const root = fixture.nativeElement as HTMLElement;
+    const sources = Array.from(root.querySelectorAll('img.cover')).map((img) => img.getAttribute('src') ?? '');
+    expect(sources.length).toBeGreaterThan(1);
+    for (const src of sources) {
+      expect(src.split('?').length).toBe(2);
+      expect(src).toMatch(/\/audios\/1\/cover\?size=(128|512)$/);
+    }
+  });
 });
