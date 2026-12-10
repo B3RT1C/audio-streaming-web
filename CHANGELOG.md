@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.11
+
+- Despliegue: se deshace que 0.6.10 pusiera `/musica/` en todo build de producción, porque la app de escritorio (Tauri) también compila con `ng build` y necesita `<base href="/">`. Ahora `/musica/` solo lo pone la configuración `server`: `npm run build:server` compila para el mini PC y comprueba el `index.html` con `scripts/ci/check-base-href.mjs`. `npm run build` vuelve a salir con `<base href="/">`.
+
 ## 0.6.10
 
 - Despliegue: el build de producción pone siempre `<base href="/musica/">` (`baseHref` en `angular.json`), así que ya no hay que acordarse de `--base-href /musica/`. Al final de `npm run build` se ejecuta `scripts/ci/check-base-href.mjs`, que falla si el `index.html` generado no apunta a `/musica/` o carga archivos desde la raíz. Antes de copiar la web al mini PC, comprobar también el `index.html` que se va a copiar con `npm run check:base-href -- <ruta>`. La pantalla en negro del 10 dic (0.6.9) salió de un build sin ese `--base-href`.
