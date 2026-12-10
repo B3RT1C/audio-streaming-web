@@ -29,6 +29,7 @@ import {
   withShuffle,
 } from '../utils/playback-queue';
 import { playbackErrorMessage } from '../utils/api-error';
+import { logPlaybackError, mediaErrorName, PlaybackLogEntry, safeStreamUrl } from '../utils/playback-log';
 import { PlayOrigin } from '../utils/listen-clock';
 import { QueueSource } from '../utils/queue-source';
 import {
@@ -62,6 +63,11 @@ export class PlayerService {
   private failedInARow = 0;
   private skipTimer: ReturnType<typeof setTimeout> | null = null;
   static readonly MAX_AUTO_SKIPS = 3;
+  /** Reloads of the same song after a network or decode error, before giving up on it. */
+  private errorRetries = 0;
+  private lastRetryPosition = 0;
+  private errorRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  static readonly MAX_ERROR_RETRIES = 2;
   /** True while we want audio, including when the phone pauses it with the screen off. */
   private intendedPlaying = false;
   /** The platform paused us (call or another app) and we should not resume until it lets go. */
@@ -271,6 +277,9 @@ export class PlayerService {
     });
     audio.addEventListener('playing', () => {
       this.failedInARow = 0;
+      if (this.error()) {
+        this.error.set('');
+      }
       this.hiddenRetries = 0;
       this.publishMetadata();
       this.upgradeCurrentArtwork();
@@ -302,14 +311,7 @@ export class PlayerService {
       this.report.sample(position, true);
       this.onEnded();
     });
-    audio.addEventListener('error', () => {
-      if (!audio.getAttribute('src')) {
-        return;
-      }
-      this.error.set(playbackErrorMessage());
-      this.playing.set(false);
-      this.skipBrokenTrack();
-    });
+    audio.addEventListener('error', () => this.onMediaError(audio));
     this.installMediaSession();
     this.installAudioSession();
     this.bindPageHide();
@@ -680,6 +682,86 @@ export class PlayerService {
   }
 
   /**
+   * The browser gave up on the stream. A dropped connection or a cut-off download is usually
+   * temporary, so reload the same song from where it was a couple of times before giving up;
+   * anything else (or too many failures) shows the error and moves on.
+   */
+  private onMediaError(audio: HTMLAudioElement): void {
+    if (!audio.getAttribute('src')) {
+      return;
+    }
+    const mediaError = audio.error;
+    const code = typeof mediaError?.code === 'number' ? mediaError.code : 0;
+    const track = this.current();
+    const position = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    if (position - this.lastRetryPosition > 10) {
+      this.errorRetries = 0;
+    }
+    const retryable = (code === 2 || code === 3) && track != null && this.errorRetries < PlayerService.MAX_ERROR_RETRIES;
+    const action: PlaybackLogEntry['action'] = code === 1 ? 'ignored' : retryable ? 'retry' : 'skip';
+    this.logMediaError(audio, code, mediaError?.message ?? '', action, this.errorRetries + (retryable ? 1 : 0));
+    if (code === 1) {
+      // The browser dropped a request because we changed the source ourselves.
+      return;
+    }
+    if (retryable) {
+      this.retryStream(position);
+      return;
+    }
+    this.error.set(playbackErrorMessage(code));
+    this.playing.set(false);
+    this.skipBrokenTrack();
+  }
+
+  private retryStream(position: number): void {
+    if (this.errorRetryTimer != null) {
+      return;
+    }
+    this.errorRetries += 1;
+    this.lastRetryPosition = position;
+    const attempt = this.errorRetries;
+    this.errorRetryTimer = setTimeout(() => {
+      this.errorRetryTimer = null;
+      const audio = this.audio;
+      const track = this.current();
+      if (!audio || !track) {
+        return;
+      }
+      this.pendingSeek = position;
+      audio.src = this.resolver.resolvePlaybackUrl(track.id);
+      audio.load();
+      if (this.intendedPlaying || this.playing()) {
+        this.resume();
+      }
+    }, 800 * attempt);
+  }
+
+  private logMediaError(
+    audio: HTMLAudioElement,
+    code: number,
+    message: string,
+    action: PlaybackLogEntry['action'],
+    attempt: number,
+  ): void {
+    logPlaybackError({
+      at: new Date().toISOString(),
+      trackId: this.current()?.id ?? null,
+      code,
+      codeName: mediaErrorName(code),
+      message,
+      url: safeStreamUrl(audio.currentSrc || audio.src),
+      position: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+      duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+      readyState: audio.readyState ?? 0,
+      networkState: audio.networkState ?? 0,
+      online: typeof navigator === 'undefined' ? null : navigator.onLine,
+      visible: typeof document === 'undefined' ? '' : document.visibilityState,
+      attempt,
+      action,
+    });
+  }
+
+  /**
    * A missing or unreadable file should not stop the whole queue: move on to the
    * next track, but give up after a few failures in a row (e.g. the server is down).
    */
@@ -706,6 +788,12 @@ export class PlayerService {
       clearTimeout(this.skipTimer);
       this.skipTimer = null;
     }
+    if (this.errorRetryTimer != null) {
+      clearTimeout(this.errorRetryTimer);
+      this.errorRetryTimer = null;
+    }
+    this.errorRetries = 0;
+    this.lastRetryPosition = 0;
     const track = this.current();
     const audio = this.audio;
     if (!track) {
@@ -745,8 +833,12 @@ export class PlayerService {
     this.publishMetadata();
     const pending = audio.play();
     if (pending && typeof pending.catch === 'function') {
-      void pending.catch(() => {
+      void pending.catch((reason: unknown) => {
         if (!this.intendedPlaying) {
+          return;
+        }
+        if (reason instanceof Error && reason.name === 'AbortError') {
+          // A newer load replaced this one; the new request reports its own result.
           return;
         }
         if (this.interruptActive || this.platformInterrupted()) {
@@ -758,7 +850,8 @@ export class PlayerService {
           return;
         }
         this.intendedPlaying = false;
-        this.error.set(playbackErrorMessage());
+        this.logMediaError(audio, audio.error?.code ?? 0, `play() rejected: ${reason instanceof Error ? reason.name : String(reason)}`, 'play-rejected', 0);
+        this.error.set(playbackErrorMessage(audio.error?.code ?? 0));
         this.playing.set(false);
       });
     }
