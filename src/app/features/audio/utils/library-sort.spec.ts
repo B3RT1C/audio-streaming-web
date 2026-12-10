@@ -1,5 +1,5 @@
 import { Track } from '../models/track';
-import { isLibrarySort, sortTracks } from './library-sort';
+import { SortablePlaylistItem, isLibrarySort, sortPlaylistItems, sortTracks } from './library-sort';
 
 const t = (id: number, title: string, artist: string | null): Track =>
   ({ id, name: title, path: '', extension: 'mp3', title, secondaryTitle: null, artist, album: null, durationSeconds: 1, trackNumber: null, tags: [] }) as Track;
@@ -18,5 +18,35 @@ describe('library sort', () => {
   it('validates stored values', () => {
     expect(isLibrarySort('title')).toBe(true);
     expect(isLibrarySort('size')).toBe(false);
+  });
+});
+
+describe('playlist sort', () => {
+  const item = (
+    audioId: number,
+    position: number,
+    addedAt: string,
+    title: string,
+    artist: string,
+  ): SortablePlaylistItem => ({
+    position,
+    audioId,
+    addedAt,
+    audio: t(audioId, title, artist),
+  });
+
+  const items = [
+    item(9, 1, '2026-01-02T00:00:00Z', 'zeta', 'beta'),
+    item(4, 2, '2026-03-01T00:00:00Z', 'alfa', 'Álvaro'),
+    item(2, 3, '2026-01-01T00:00:00Z', 'Ébano', 'beta'),
+  ];
+
+  it('keeps the saved order, and sorts added dates by this playlist rather than the song id', () => {
+    expect(sortPlaylistItems(items, 'manual').map((entry) => entry.audioId)).toEqual([9, 4, 2]);
+    expect(sortPlaylistItems(items, 'oldest').map((entry) => entry.audioId)).toEqual([2, 9, 4]);
+    expect(sortPlaylistItems(items, 'newest').map((entry) => entry.audioId)).toEqual([4, 9, 2]);
+    expect(sortPlaylistItems(items, 'title').map((entry) => entry.audioId)).toEqual([4, 2, 9]);
+    expect(sortPlaylistItems(items, 'artist').map((entry) => entry.audioId)).toEqual([4, 2, 9]);
+    expect(items.map((entry) => entry.audioId)).toEqual([9, 4, 2]);
   });
 });

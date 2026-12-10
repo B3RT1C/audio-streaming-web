@@ -7,13 +7,16 @@ import { normalizeTrack, Track } from './track';
  *
  * GET /playlists returns summaries: { id, name, createdAt, updatedAt, itemCount, tags } and omits items.
  * GET/POST/PATCH /playlists/{id}, PUT /playlists/{id}/items and PUT /playlists/{id}/tags return items.
- * Each item is { position, audioId, audio }. position is 1-based and may contain gaps.
+ * Each item is { position, audioId, audio, addedAt }. position is 1-based and may contain gaps.
+ * addedAt is when the song was saved in this playlist; reordering does not change it.
  * audio includes secondaryTitle and tags. POST /playlists/{id}/items returns that item, not the playlist.
  */
 export interface PlaylistItem {
   position: number;
   audioId: number;
   audio: Track | null;
+  /** When this song was saved in this playlist. Null on payloads from older servers. */
+  addedAt: string | null;
 }
 
 export interface Playlist {
@@ -64,7 +67,7 @@ export function normalizePlaylist(raw: unknown): Playlist | null {
 /** Body of POST /playlists/{id}/items: { position, audioId, audio }. */
 export function normalizePlaylistItem(raw: unknown, index = 0): PlaylistItem | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return { position: index + 1, audioId: raw, audio: null };
+    return { position: index + 1, audioId: raw, audio: null, addedAt: null };
   }
   if (!isRecord(raw)) {
     return null;
@@ -75,7 +78,7 @@ export function normalizePlaylistItem(raw: unknown, index = 0): PlaylistItem | n
     return null;
   }
   const position = asNumber(raw['position']) ?? index + 1;
-  return { position, audioId, audio: nested };
+  return { position, audioId, audio: nested, addedAt: asString(raw['addedAt']) };
 }
 
 function normalizeItems(raw: unknown): PlaylistItem[] | null {

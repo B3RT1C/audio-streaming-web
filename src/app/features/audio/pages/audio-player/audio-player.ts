@@ -18,6 +18,7 @@ import { createUploadDraft, UploadDraft } from '../../models/upload-draft';
 import { Playlist, PlaylistItem } from '../../models/playlist';
 import { playableTracks, Track, TrackEdit, TrackRow, trackTitle } from '../../models/track';
 import { DEFAULT_LOUDNESS } from '../../utils/loudness';
+import { rememberedCatalog, rememberCatalog } from '../../services/desktop-files';
 import { formatBytes, OfflineService } from '../../services/offline.service';
 import {
   addPlayHistory,
@@ -41,9 +42,14 @@ import { toUserMessage } from '../../utils/api-error';
 import { coverArt } from '../../utils/cover-art';
 import {
   isLibrarySort,
+  isPlaylistSort,
   LIBRARY_SORT_OPTIONS,
   LIBRARY_SORT_STORAGE_KEY,
   LibrarySort,
+  PLAYLIST_SORT_OPTIONS,
+  PLAYLIST_SORT_STORAGE_KEY,
+  PlaylistSort,
+  sortPlaylistItems,
   sortTracks,
 } from '../../utils/library-sort';
 import { isLongMix, readShowLongMixes, saveShowLongMixes } from '../../utils/long-mixes';
@@ -398,6 +404,8 @@ export class AudioPlayer implements OnInit {
 
   readonly sortOptions = LIBRARY_SORT_OPTIONS;
   readonly librarySort = signal<LibrarySort>(readLibrarySort());
+  readonly playlistSortOptions = PLAYLIST_SORT_OPTIONS;
+  readonly playlistSort = signal<PlaylistSort>(readPlaylistSort());
 
   /** DJ sessions and compilations stay out of the plain library list unless asked for (or filtered). */
   readonly showLongMixes = signal(readShowLongMixes());
@@ -425,11 +433,19 @@ export class AudioPlayer implements OnInit {
       return;
     }
     this.librarySort.set(value);
-    try {
-      localStorage.setItem(LIBRARY_SORT_STORAGE_KEY, value);
-    } catch {
-      // Not remembered; the choice still applies now.
+    rememberSort(LIBRARY_SORT_STORAGE_KEY, value);
+  }
+
+  onPlaylistSort(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    if (!isPlaylistSort(value)) {
+      return;
     }
+    this.playlistSort.set(value);
+    if (value !== 'manual') {
+      this.reordering.set(false);
+    }
+    rememberSort(PLAYLIST_SORT_STORAGE_KEY, value);
   }
 
   /** «Buscar» has its own text box; the library keeps its filters. */
@@ -691,9 +707,14 @@ export class AudioPlayer implements OnInit {
       return [];
     }
     const byId = new Map(this.catalog().map((track) => [track.id, track]));
-    return playlist.items.map((item) => ({
+    const sort = this.reordering() ? 'manual' : this.playlistSort();
+    const rows = playlist.items.map((item) => ({
+      ...item,
+      audio: item.audio ?? byId.get(item.audioId) ?? null,
+    }));
+    return sortPlaylistItems(rows, sort).map((item) => ({
       audioId: item.audioId,
-      track: item.audio ?? byId.get(item.audioId) ?? null,
+      track: item.audio,
     }));
   });
 
@@ -1980,6 +2001,7 @@ export class AudioPlayer implements OnInit {
       .subscribe({
         next: (tracks) => {
           this.catalog.set(tracks);
+          void rememberCatalog(tracks);
           if (!this.filtersActive()) {
             this.results.set(tracks);
           }
@@ -1996,9 +2018,20 @@ export class AudioPlayer implements OnInit {
           }
         },
         error: (err: unknown) => {
-          this.searching.set(false);
-          this.firstLoad.set(false);
-          this.libraryError.set(toUserMessage('list', err));
+          void rememberedCatalog().then((saved) => {
+            this.searching.set(false);
+            this.firstLoad.set(false);
+            if (saved && saved.length > 0) {
+              this.catalog.set(saved);
+              if (!this.filtersActive()) {
+                this.results.set(saved);
+              }
+              this.player.syncCatalog(saved);
+              this.libraryError.set('');
+              return;
+            }
+            this.libraryError.set(toUserMessage('list', err));
+          });
         },
       });
   }
@@ -2229,11 +2262,28 @@ export class AudioPlayer implements OnInit {
 }
 
 function readLibrarySort(): LibrarySort {
+  const stored = readStoredSort(LIBRARY_SORT_STORAGE_KEY);
+  return isLibrarySort(stored) ? stored : 'oldest';
+}
+
+function readPlaylistSort(): PlaylistSort {
+  const stored = readStoredSort(PLAYLIST_SORT_STORAGE_KEY);
+  return isPlaylistSort(stored) ? stored : 'manual';
+}
+
+function readStoredSort(key: string): string | null {
   try {
-    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(LIBRARY_SORT_STORAGE_KEY);
-    return isLibrarySort(stored) ? stored : 'oldest';
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
   } catch {
-    return 'oldest';
+    return null;
+  }
+}
+
+function rememberSort(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not remembered; the choice still applies now.
   }
 }
 

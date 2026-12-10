@@ -49,6 +49,7 @@ describe('normalizePlaylist', () => {
     expect(item).toEqual({
       position: 2,
       audioId: 11,
+      addedAt: null,
       audio: expect.objectContaining({ id: 11, title: 'Mix' }),
     });
   });
@@ -82,6 +83,17 @@ describe('normalizePlaylist', () => {
     expect(playlist?.tags).toEqual(['Live']);
     expect(playlist?.items?.[0].audio?.secondaryTitle).toBe('Opening');
     expect(playlist?.items?.[0].audio?.tags).toEqual(['Live']);
+    expect(playlist?.items?.[0].addedAt).toBeNull();
+  });
+
+  it('keeps when the song was saved in this playlist', () => {
+    const item = normalizePlaylistItem({
+      position: 3,
+      audioId: 4,
+      addedAt: '2026-12-01T10:00:00Z',
+      audio: track(4, 'Apertura'),
+    });
+    expect(item?.addedAt).toBe('2026-12-01T10:00:00Z');
   });
 
   it('keeps the cover song id from a summary or takes the first loaded item', () => {

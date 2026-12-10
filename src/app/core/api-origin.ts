@@ -15,6 +15,26 @@ export interface RuntimeConfigFile {
 
 export const DEFAULT_API_PORT = 8080;
 
+/** Home server used by the desktop window when config.json leaves apiUrl empty. */
+export const DESKTOP_SERVER = 'http://192.168.1.79:8088/musica';
+export const DESKTOP_API_KEY = 'audio-streaming.desktop-api';
+
+export function inDesktopApp(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+function desktopServer(): string {
+  try {
+    const saved = localStorage.getItem(DESKTOP_API_KEY)?.trim();
+    if (saved) {
+      return saved.replace(/\/+$/, '');
+    }
+  } catch {
+    // Storage blocked: the built-in home server still applies.
+  }
+  return DESKTOP_SERVER;
+}
+
 export function defaultApiOrigin(locationLike: LocationLike, port: number = DEFAULT_API_PORT): string {
   const protocol = locationLike.protocol || 'http:';
   const hostname = locationLike.hostname || 'localhost';
@@ -37,6 +57,9 @@ export function resolveApiOrigin(
   const override = file?.apiUrl?.trim();
   if (override) {
     return override.replace(/\/+$/, '');
+  }
+  if (inDesktopApp()) {
+    return desktopServer();
   }
   return defaultApiOrigin(locationLike, configuredPort(file?.apiPort));
 }

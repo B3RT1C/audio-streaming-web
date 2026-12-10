@@ -9,7 +9,9 @@
     "test": "ng test --watch=false",
     "e2e": "playwright test",
     "check:base-href": "node scripts/ci/check-base-href.mjs",
-    "build:server": "ng build --configuration production,server && node scripts/ci/check-base-href.mjs"
+    "build:server": "ng build --configuration production,server && node scripts/ci/check-base-href.mjs",
+    "desktop": "tauri dev",
+    "tauri": "tauri"
   },
   "prettier": {
     "printWidth": 100,
@@ -32,6 +34,8 @@
     "@angular/forms": "^21.1.0",
     "@angular/platform-browser": "^21.1.0",
     "@angular/router": "^21.1.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
@@ -40,6 +44,7 @@
     "@angular/cli": "^21.1.0",
     "@angular/compiler-cli": "^21.1.0",
     "@playwright/test": "^1.65.2",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^20.17.19",
     "jsdom": "^27.1.0",
     "typescript": "~5.9.2",

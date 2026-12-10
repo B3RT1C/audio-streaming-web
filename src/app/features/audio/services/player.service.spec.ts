@@ -5,6 +5,8 @@ import { Track } from '../models/track';
 import { PLAY_QUEUE_STORAGE_KEY } from '../utils/play-event-queue';
 import { PLAYBACK_LOG_KEY, readPlaybackLog, safeStreamUrl } from '../utils/playback-log';
 import { PLAYER_SESSION_STORAGE_KEY } from '../utils/player-session';
+import { OfflineService } from './offline.service';
+import { PlaybackResolver } from './playback-resolver';
 import { detectVolumeSupport, PlayerService, VOLUME_BEFORE_MUTE_KEY, VOLUME_STORAGE_KEY } from './player.service';
 
 describe('PlayerService', () => {
@@ -60,6 +62,19 @@ describe('PlayerService', () => {
       addEventListener: vi.fn(),
     };
   }
+
+  it('plays a saved song from this device instead of the remote stream', async () => {
+    const service = TestBed.inject(PlayerService);
+    const offline = TestBed.inject(OfflineService);
+    const resolver = TestBed.inject(PlaybackResolver);
+    vi.spyOn(offline, 'isSaved').mockReturnValue(true);
+    vi.spyOn(resolver, 'preferLocal').mockResolvedValue('blob:cached-song');
+    const audio = fakeAudio();
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+    expect(audio.src).toBe('');
+    await vi.waitFor(() => expect(audio.src).toBe('blob:cached-song'));
+  });
 
   it('loads the chosen track and moves to the next one', () => {
     const service = TestBed.inject(PlayerService);

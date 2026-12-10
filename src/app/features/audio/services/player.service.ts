@@ -38,6 +38,7 @@ import {
   restoreQueue,
   toSavedSession,
 } from '../utils/player-session';
+import { OfflineService } from './offline.service';
 import { PlaybackResolver } from './playback-resolver';
 import { PlayReportService } from './play-report.service';
 
@@ -56,7 +57,12 @@ export interface PlayOrderItem {
 })
 export class PlayerService {
   private resolver = inject(PlaybackResolver);
+  private offline = inject(OfflineService);
   private report = inject(PlayReportService);
+  /** Drops a late cache lookup when the track has already changed. */
+  private loadGeneration = 0;
+  /** Blob URL of the file playing from this device. Revoked when the source changes. */
+  private playbackObjectUrl: string | null = null;
   private audio: HTMLAudioElement | null = null;
   private pageHideBound = false;
   /** Consecutive tracks that failed to load; stops auto-skipping after a few. */
@@ -812,13 +818,32 @@ export class PlayerService {
     if (typeof audio.setAttribute === 'function') {
       audio.setAttribute('title', title);
     }
-    audio.src = this.resolver.resolvePlaybackUrl(track.id);
-    audio.load();
-    // The new file replaces the session title with its own tags, often empty ("Not provided").
-    this.publishMetadata();
-    if (autoplay) {
-      this.resume();
+    const generation = ++this.loadGeneration;
+    const remote = this.resolver.resolvePlaybackUrl(track.id);
+    const apply = (url: string): void => {
+      if (generation !== this.loadGeneration || this.audio !== audio) {
+        if (url.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+        return;
+      }
+      this.releaseLocalUrl();
+      if (url.startsWith('blob:')) {
+        this.playbackObjectUrl = url;
+      }
+      audio.src = url;
+      audio.load();
+      // The new file replaces the session title with its own tags, often empty ("Not provided").
+      this.publishMetadata();
+      if (autoplay) {
+        this.resume();
+      }
+    };
+    if (!this.offline.isSaved(track.id)) {
+      apply(remote);
+      return;
     }
+    void this.resolver.preferLocal(track.id).then(apply);
   }
 
   private resume(): void {
@@ -896,9 +921,20 @@ export class PlayerService {
       return;
     }
     audio.pause();
+    this.releaseLocalUrl();
     audio.removeAttribute('src');
     audio.load();
     this.publishMetadata();
+  }
+
+  private releaseLocalUrl(): void {
+    if (!this.playbackObjectUrl) {
+      return;
+    }
+    if (typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(this.playbackObjectUrl);
+    }
+    this.playbackObjectUrl = null;
   }
 
   private installAudioSession(): void {
@@ -1112,6 +1148,10 @@ export class PlayerService {
     const following = order[at + 1] ?? (this.repeat() === 'all' && order.length > 1 ? order[0] : undefined);
     const track = following?.track;
     if (!track || track.stored === false || track.id === this.current()?.id || track.id === this.prefetchedId) {
+      return;
+    }
+    if (this.offline.isSaved(track.id)) {
+      this.prefetchedId = track.id;
       return;
     }
     this.prefetchedId = track.id;
