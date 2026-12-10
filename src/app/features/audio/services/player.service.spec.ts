@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Track } from '../models/track';
 import { PLAY_QUEUE_STORAGE_KEY } from '../utils/play-event-queue';
+import { PLAYBACK_LOG_KEY, readPlaybackLog, safeStreamUrl } from '../utils/playback-log';
 import { PLAYER_SESSION_STORAGE_KEY } from '../utils/player-session';
 import { detectVolumeSupport, PlayerService, VOLUME_BEFORE_MUTE_KEY, VOLUME_STORAGE_KEY } from './player.service';
 
@@ -97,6 +98,74 @@ describe('PlayerService', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('reloads the same song from where it was after a network error, and logs what the browser said', () => {
+    vi.useFakeTimers();
+    localStorage.removeItem(PLAYBACK_LOG_KEY);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const service = TestBed.inject(PlayerService);
+      const audio = {
+        ...fakeAudio(),
+        getAttribute: vi.fn((): string | null => 'x'),
+        error: { code: 2, message: 'network down' },
+        currentSrc: 'http://host/musica/audios/1?token=secret#frag',
+        currentTime: 42,
+      };
+      const listeners = new Map<string, () => void>();
+      audio.addEventListener = vi.fn((name: string, fn: () => void) => listeners.set(name, fn));
+      service.bind(audio as unknown as HTMLAudioElement);
+      service.playTracks(tracks, 1);
+      audio.load.mockClear();
+
+      listeners.get('error')?.();
+      expect(service.error()).toBe('');
+      vi.advanceTimersByTime(900);
+      expect(service.current()?.id).toBe(1);
+      expect(audio.load).toHaveBeenCalledTimes(1);
+      expect(audio.src).toContain('/audios/1');
+
+      const [entry] = readPlaybackLog();
+      expect(entry).toMatchObject({ trackId: 1, code: 2, codeName: 'MEDIA_ERR_NETWORK', action: 'retry', position: 42 });
+      expect(entry.url).toBe('http://host/musica/audios/1');
+      expect(JSON.stringify(entry)).not.toContain('secret');
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the error code and moves on once the retries are used up', () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const service = TestBed.inject(PlayerService);
+      const audio = { ...fakeAudio(), getAttribute: vi.fn((): string | null => 'x'), error: { code: 3, message: '' } };
+      const listeners = new Map<string, () => void>();
+      audio.addEventListener = vi.fn((name: string, fn: () => void) => listeners.set(name, fn));
+      service.bind(audio as unknown as HTMLAudioElement);
+      service.playTracks(tracks, 1);
+
+      for (let i = 0; i < PlayerService.MAX_ERROR_RETRIES; i++) {
+        listeners.get('error')?.();
+        vi.advanceTimersByTime(3000);
+        expect(service.error()).toBe('');
+        expect(service.current()?.id).toBe(1);
+      }
+      listeners.get('error')?.();
+      expect(service.error()).toContain('código 3');
+      vi.advanceTimersByTime(1300);
+      expect(service.current()?.id).toBe(2);
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps only the address of the stream in the log', () => {
+    expect(safeStreamUrl('https://user:pw@host/musica/audios/9?x=1#y')).toBe('https://host/musica/audios/9');
   });
 
   it('mutes and unmutes back to the previous level, remembered in this browser', () => {
