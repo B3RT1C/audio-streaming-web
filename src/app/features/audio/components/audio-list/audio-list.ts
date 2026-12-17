@@ -24,6 +24,7 @@ import { PlayerService } from '../../services/player.service';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
 import { layoutRows, visibleRange } from '../../utils/virtual-window';
+import { artistChoices } from '../../utils/artist-credit';
 
 /** Above this size only the rows near the viewport are rendered. */
 export const VIRTUAL_THRESHOLD = 100;
@@ -61,8 +62,12 @@ export class AudioList {
   readonly mode = input<'library' | 'playlist'>('library');
   /** Playlist reorder handles, shown only while the list is being edited. */
   readonly reordering = input(false);
+  /** Artist names already in the library, so a band with a comma stays one name. */
+  readonly knownArtists = input<readonly string[]>([]);
 
   readonly selected = output<Track>();
+  /** The song credit, when it names more than one artist. */
+  readonly artist = output<string>();
   readonly edit = output<Track>();
   readonly add = output<Track>();
   readonly remove = output<number>();
@@ -86,6 +91,20 @@ export class AudioList {
   protected readonly titleOf = trackTitle;
   protected readonly secondaryOf = trackSecondary;
   protected readonly subtitleOf = trackSubtitle;
+
+  artistCount(track: Track | null | undefined): number {
+    return artistChoices(track?.artist ?? '', this.knownArtists()).length;
+  }
+
+  pressArtist(track: Track | null | undefined, event: Event): void {
+    const credit = track?.artist?.trim() ?? '';
+    if (artistChoices(credit, this.knownArtists()).length < 2) {
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    this.artist.emit(credit);
+  }
   protected readonly clock = formatClock;
   protected readonly cover = coverArt;
 

@@ -39,6 +39,20 @@ describe('AudioList', () => {
     expect(fixture.nativeElement.querySelector('.tag-chip')).toBeNull();
   });
 
+  it('opens the artist list instead of playing when the song names several', () => {
+    const played: Track[] = [];
+    const credits: string[] = [];
+    fixture.componentInstance.selected.subscribe((track) => played.push(track));
+    fixture.componentInstance.artist.subscribe((credit) => credits.push(credit));
+    fixture.componentRef.setInput('entries', [{ audioId: track.id, track: { ...track, artist: 'Ana, Bruno' } }]);
+    fixture.detectChanges();
+    const sub = fixture.nativeElement.querySelector('.sub') as HTMLElement;
+    expect(sub.classList.contains('artist-choice')).toBe(true);
+    sub.click();
+    expect(credits).toEqual(['Ana, Bruno']);
+    expect(played).toEqual([]);
+  });
+
   it('renders only a window of a multi-thousand library', () => {
     const entries = Array.from({ length: 7000 }, (_, index) => ({
       audioId: index + 1,

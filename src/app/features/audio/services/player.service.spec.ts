@@ -561,6 +561,29 @@ describe('PlayerService', () => {
     }
   });
 
+  it('stops restarting when another sound pauses the song again', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 200;
+    audio.currentTime = 40;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+    audio.play.mockClear();
+    audio.pause.mockClear();
+
+    listeners.get('pause')?.forEach((handler) => handler());
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    audio.play.mockClear();
+    listeners.get('pause')?.forEach((handler) => handler());
+    expect(audio.play).not.toHaveBeenCalled();
+    expect(audio.pause).toHaveBeenCalled();
+    expect(service.playing()).toBe(false);
+  });
+
   it('puts the song back where it was when a pause jumps to the intro', () => {
     const service = TestBed.inject(PlayerService);
     const listeners = new Map<string, (() => void)[]>();

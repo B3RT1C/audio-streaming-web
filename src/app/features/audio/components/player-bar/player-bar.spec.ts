@@ -73,13 +73,14 @@ describe('PlayerBar', () => {
     expect(root.querySelector('.full')).not.toBeNull();
   });
 
-  it('keeps the shuffle label apart from the artist and opens that artist', () => {
+  it('opens the artist from the full player without a shuffle label', () => {
     const { fixture, player } = setup(true);
     player.toggleShuffle();
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
     const line = root.querySelector('.full-copy .byline') as HTMLElement;
-    expect(line.querySelector('.shuffle-flag')?.textContent).toContain('Aleatorio');
+    expect(line.querySelector('.shuffle-flag')).toBeNull();
+    expect(root.querySelector('.mode-note')).toBeNull();
     const artist = line.querySelector('.artist-link') as HTMLButtonElement;
     expect(artist.textContent?.trim()).toBe('Ana');
     const opened: string[] = [];

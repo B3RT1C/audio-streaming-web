@@ -109,6 +109,12 @@ class PlaybackService : Service() {
     private var coverToken = 0
     private var coversById: Map<String, String> = emptyMap()
     private var errorsInARow = 0
+    /** The listener still wants music. A video can borrow the speakers without cancelling that. */
+    private var userWantsPlay = false
+    /** True while another app, usually a video, owns the audio output. */
+    private var suspended = false
+    /** Ignores the focus-clear that our own pause causes in the same turn. */
+    private var yielding = false
     private val covers = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
@@ -178,11 +184,14 @@ class PlaybackService : Service() {
     private fun handle(json: JSONObject) {
         when (json.optString("cmd")) {
             "pause" -> {
+                userWantsPlay = false
+                suspended = false
                 exo?.pause()
                 showPlayer()
             }
             "resume" -> {
-                exo?.play()
+                userWantsPlay = true
+                startIfFree()
                 showPlayer()
             }
             "seek" -> {
@@ -193,6 +202,8 @@ class PlaybackService : Service() {
             }
             "stop" -> {
                 val player = exo ?: return
+                userWantsPlay = false
+                suspended = false
                 player.pause()
                 player.seekTo(0)
                 showPlayer()
@@ -235,12 +246,29 @@ class PlaybackService : Service() {
             }
             player.addMediaItems(clips.drop(index + 1).map { it.toItem() })
         }
-        if (json.optBoolean("playing", false)) {
-            player.play()
+        val play = json.optBoolean("playing", false)
+        if (play) {
+            userWantsPlay = true
+        } else if (!suspended) {
+            userWantsPlay = false
+        }
+        if (userWantsPlay) {
+            startIfFree()
         } else {
             player.pause()
         }
         showPlayer()
+    }
+
+    /** Plays only when no other app is using the speakers. Otherwise we wait and avoid the stutter. */
+    private fun startIfFree() {
+        val player = exo ?: return
+        if (suspended || player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+            suspended = true
+            emit("interrupted")
+            return
+        }
+        player.play()
     }
 
     private fun shutdown() {
@@ -273,14 +301,35 @@ class PlaybackService : Service() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     errorsInARow = 0
+                    suspended = false
                     showPlayer()
                     main.removeCallbacks(ticker)
                     main.post(ticker)
                     emit("playing")
                 } else if (!created.playWhenReady) {
                     showPlayer()
-                    emit("paused")
+                    emit(if (suspended) "interrupted" else "paused")
                 }
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+                val lost = playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+                if (lost) {
+                    if (created.playWhenReady || created.isPlaying) {
+                        userWantsPlay = true
+                    }
+                    suspended = true
+                    yielding = true
+                    created.pause()
+                    emit("interrupted")
+                    main.post { yielding = false }
+                    return
+                }
+                if (yielding || !userWantsPlay) {
+                    return
+                }
+                suspended = false
+                main.post { if (userWantsPlay) startIfFree() }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {

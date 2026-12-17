@@ -171,6 +171,11 @@
   font-weight: 500;
 }
 
+.sub.artist-choice {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .sub,
 .dur {
   color: var(--text-muted);
