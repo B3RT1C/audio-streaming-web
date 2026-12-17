@@ -15,20 +15,22 @@
       {{ player.current() ? (subtitleOf(player.current()) || 'Biblioteca') : 'Elige una canción' }}
     </span>
   </span>
+  <span class="mini-skip" role="button" tabindex="0" aria-label="Anterior" (click)="skip($event, -1)" (keydown.enter)="skip($event, -1)" (keydown.space)="skip($event, -1); $event.preventDefault()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
+  </span>
   <span
     class="play"
     role="button"
     tabindex="0"
-    [attr.aria-label]="player.playing() ? 'Pausar' : 'Reproducir'"
+    [attr.aria-label]="playLabel()"
     (click)="togglePlay($event)"
     (keydown.enter)="togglePlay($event)"
     (keydown.space)="togglePlay($event); $event.preventDefault()"
   >
-    @if (player.playing()) {
-      <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>
-    } @else {
-      <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6l11-6.8z"/></svg>
-    }
+    <ng-container *ngTemplateOutlet="playState" />
+  </span>
+  <span class="mini-skip" role="button" tabindex="0" aria-label="Siguiente" (click)="skip($event, 1)" (keydown.enter)="skip($event, 1)" (keydown.space)="skip($event, 1); $event.preventDefault()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z" class="solid"/></svg>
   </span>
 </button>
 
@@ -65,12 +67,8 @@
       <button type="button" class="icon" aria-label="Anterior" (click)="player.previous()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
       </button>
-      <button type="button" class="play-lg" [attr.aria-label]="player.playing() ? 'Pausar' : 'Reproducir'" (click)="player.toggle()">
-        @if (player.playing()) {
-          <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>
-        } @else {
-          <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6l11-6.8z"/></svg>
-        }
+      <button type="button" class="play-lg" [attr.aria-label]="playLabel()" (click)="player.toggle()">
+        <ng-container *ngTemplateOutlet="playState" />
       </button>
       <button type="button" class="icon" aria-label="Siguiente" (click)="player.next()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z" class="solid"/></svg>
@@ -122,11 +120,60 @@
         <p>Reproduciendo</p>
       }
       <div class="top-actions">
-      @if (queueHidden()) {
-        <button type="button" class="icon" aria-label="Mostrar cola" (click)="toggleQueue()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>
+      <button type="button" class="icon" [class.on]="floatOpen() || pipWindowOpen()" aria-label="Ventana flotante" [attr.aria-pressed]="floatOpen() || pipWindowOpen()" [disabled]="!player.current()" (click)="togglePip()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="11" y="11" width="8" height="6" rx="1" class="solid"/></svg>
+      </button>
+      <div class="queue-menu">
+        <button type="button" class="icon queue-toggle" [class.on]="!queueHidden()" [attr.aria-expanded]="!queueHidden()" [attr.aria-label]="(queueHidden() ? 'Abrir cola' : 'Cerrar cola') + ', ' + player.playOrder().length + ' canciones'" (click)="toggleQueue($event)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span class="queue-badge">{{ player.playOrder().length }}</span>
         </button>
-      }
+        @if (!queueHidden()) {
+          <div class="queue queue-drop">
+            <div class="queue-head">
+              <div class="queue-title">
+                <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
+                @if (player.queueSource(); as source) {
+                  <button type="button" class="queue-source" [attr.title]="sourceShort(source)" (click)="goToSource(source)">Siguiente desde: <strong>{{ sourceShort(source) }}</strong></button>
+                }
+              </div>
+              @if (player.queue().length > 1) {
+                <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
+              }
+            </div>
+            @if (player.playOrder().length === 0) {
+              <p class="queue-empty">La cola está vacía.</p>
+            } @else {
+              <div class="queue-scroll" (scroll)="onQueueScroll($event)">
+                <ol [style.paddingTop.px]="queuePad().top" [style.paddingBottom.px]="queuePad().bottom">
+                  @for (item of visibleQueue(); track item.index) {
+                    <li>
+                      <button type="button" [class.current]="item.current" [attr.title]="item.manual ? titleOf(item.track) + ' · añadida a mano' : titleOf(item.track)" (click)="player.jumpTo(item.index)">
+                        <span class="q-line">
+                          @if (item.manual) {
+                            <svg class="q-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                            <span class="visually-hidden">Añadida a mano. </span>
+                          }
+                          <span class="q-title">{{ titleOf(item.track) }}</span>
+                        </span>
+                        @if (secondaryOf(item.track)) {
+                          <span class="q-alt">{{ secondaryOf(item.track) }}</span>
+                        }
+                        <span class="q-sub">{{ subtitleOf(item.track) }}</span>
+                      </button>
+                      @if (!item.current) {
+                        <button type="button" class="q-remove" [attr.aria-label]="'Quitar de la cola: ' + titleOf(item.track)" (click)="player.removeAt(item.index)">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                        </button>
+                      }
+                    </li>
+                  }
+                </ol>
+              </div>
+            }
+          </div>
+        }
+      </div>
       <button type="button" class="icon sleep" [class.on]="player.sleepMode() !== 'off'" [attr.aria-pressed]="player.sleepMode() !== 'off'" [attr.aria-label]="'Temporizador: ' + sleepText()" [attr.title]="sleepText()" (click)="cycleSleep()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
         @if (sleepBadge(); as badge) {
@@ -136,19 +183,20 @@
       </div>
     </header>
     <div class="full-main">
-    <div
-      class="song-drag"
-      [class.dragging]="songDragging()"
-      [style.transform]="dragX() ? 'translate3d(' + dragX() + 'px, 0, 0)' : null"
-      (pointerdown)="onSongDragStart($event)"
-    >
-    <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}@if (coverUrl(); as src) {<img class="cover" [src]="src" alt="" loading="lazy" (error)="coverFailed()" />}</div>
+    <div class="stage" [class.dragging]="songDragging()" (pointerdown)="onSongDragStart($event)">
+      @for (slide of stageSlides(); track slide.key) {
+        <div class="stage-art" [class.current]="slide.place === 0" [style.background]="slide.background" [style.transform]="slideTransform(slide.place)" aria-hidden="true">{{ slide.initials }}@if (slide.cover; as src) {<img class="cover" [src]="src" alt="" (error)="coverFailed(slide.id)" />}</div>
+      } @empty {
+        <div class="stage-art" [style.background]="art().background" aria-hidden="true">{{ art().initials }}</div>
+      }
+      @if (player.buffering()) {
+        <span class="stage-wait" aria-label="Cargando la canción"><svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg></span>
+      }
+    </div>
     <div class="full-head">
       <div class="full-copy">
         <h2 [attr.title]="player.current() ? titleOf(player.current()) : null">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</h2>
-        @if (player.current() && secondaryOf(player.current())) {
-          <p class="alt" [attr.title]="secondaryOf(player.current())">{{ secondaryOf(player.current()) }}</p>
-        }
+        <p class="alt" [attr.aria-hidden]="player.current() && secondaryOf(player.current()) ? null : true" [attr.title]="player.current() && secondaryOf(player.current()) ? secondaryOf(player.current()) : null">{{ player.current() ? secondaryOf(player.current()) : '' }}</p>
         <p class="byline">
           @if (player.shuffle()) {
             <span class="shuffle-flag">Aleatorio</span>
@@ -179,7 +227,6 @@
         }
       </button>
     </div>
-    </div>
     <label class="seek seek-lg">
       <input type="range" min="0" [max]="player.duration() || 0" [value]="player.currentTime()" [disabled]="!player.current()" aria-label="Posición de la canción" (input)="onSeek($event)">
       <span class="times"><span>{{ clock(player.currentTime()) }}</span><span>{{ clock(player.duration()) }}</span></span>
@@ -197,12 +244,8 @@
       <button type="button" class="icon" aria-label="Anterior" (click)="player.previous()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
       </button>
-      <button type="button" class="play-xl" [attr.aria-label]="player.playing() ? 'Pausar' : 'Reproducir'" (click)="player.toggle()">
-        @if (player.playing()) {
-          <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>
-        } @else {
-          <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6l11-6.8z"/></svg>
-        }
+      <button type="button" class="play-xl" [attr.aria-label]="playLabel()" (click)="player.toggle()">
+        <ng-container *ngTemplateOutlet="playState" />
       </button>
       <button type="button" class="icon" aria-label="Siguiente" (click)="player.next()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z" class="solid"/></svg>
@@ -231,52 +274,44 @@
       <p class="dock-error">{{ likeError() }}</p>
     }
     </div>
-    <div class="queue">
-      <div class="queue-head">
-        <div class="queue-title">
-          <h3>{{ player.shuffle() ? 'Cola aleatoria' : 'Cola' }}</h3>
-          @if (player.queueSource(); as source) {
-            <button type="button" class="queue-source" [attr.title]="sourceShort(source)" (click)="goToSource(source)">Siguiente desde: <strong>{{ sourceShort(source) }}</strong></button>
-          }
-        </div>
-        <div class="queue-actions">
-          @if (player.queue().length > 1) {
-            <button type="button" class="queue-clear" (click)="player.clearUpcoming()">Vaciar cola</button>
-          }
-          <button type="button" class="queue-hide" aria-label="Ocultar cola" (click)="toggleQueue()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5"/></svg>
-          </button>
-        </div>
-      </div>
-      @if (player.playOrder().length === 0) {
-        <p class="queue-empty">La cola está vacía.</p>
-      } @else {
-        <div class="queue-scroll" (scroll)="onQueueScroll($event)">
-          <ol [style.paddingTop.px]="queuePad().top" [style.paddingBottom.px]="queuePad().bottom">
-            @for (item of visibleQueue(); track item.track.id) {
-              <li>
-                <button type="button" [class.current]="item.current" [attr.title]="titleOf(item.track)" (click)="player.jumpTo(item.index)">
-                  <span class="q-title">{{ titleOf(item.track) }}</span>
-                  @if (secondaryOf(item.track)) {
-                    <span class="q-alt">{{ secondaryOf(item.track) }}</span>
-                  }
-                  <span class="q-sub">{{ subtitleOf(item.track) }}</span>
-                </button>
-                @if (!item.current) {
-                  <button type="button" class="q-remove" [attr.aria-label]="'Quitar de la cola: ' + titleOf(item.track)" (click)="player.removeTrack(item.track.id)">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-                  </button>
-                }
-              </li>
-            }
-          </ol>
-        </div>
-      }
+  </section>
+}
+
+@if (floatOpen()) {
+  <section class="pip-card" [class.fill]="pipFill()" aria-label="Ventana flotante">
+    @if (!pipFill()) {
+      <button type="button" class="pip-x" aria-label="Cerrar ventana" (click)="closePip()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    }
+    <p class="pip-title">{{ player.current() ? titleOf(player.current()) : 'Nada en reproducción' }}</p>
+    <p class="pip-time"><span>{{ clock(player.currentTime()) }}</span><span>{{ clock(player.duration()) }}</span></p>
+    <div class="pip-controls">
+      <button type="button" aria-label="Anterior" (click)="player.previous()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z" class="solid"/></svg>
+      </button>
+      <button type="button" class="pip-play" [attr.aria-label]="playLabel()" (click)="player.toggle()">
+        <ng-container *ngTemplateOutlet="playState" />
+      </button>
+      <button type="button" aria-label="Siguiente" (click)="player.next()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z" class="solid"/></svg>
+      </button>
     </div>
   </section>
 }
 
-<audio #audio playsinline preload="none"></audio>
+<audio #audio playsinline preload="auto"></audio>
+<audio #bench playsinline preload="auto"></audio>
+
+<ng-template #playState>
+  @if (player.buffering()) {
+    <svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>
+  } @else if (player.playing()) {
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>
+  } @else {
+    <svg class="solid" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6l11-6.8z"/></svg>
+  }
+</ng-template>
 
 <ng-template #speaker>
   @if (player.muted()) {

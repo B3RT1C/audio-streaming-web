@@ -16,6 +16,8 @@ export interface SavedPlayerSession {
   savedAt: string;
   /** Where the queue came from (optional; older saves have none). */
   source?: QueueSource;
+  /** Slots added with «Añadir a la cola». Missing on older saves. */
+  manual?: boolean[];
 }
 
 export interface RestoredQueue {
@@ -23,6 +25,7 @@ export interface RestoredQueue {
   cursor: QueueCursor;
   position: number;
   source: QueueSource | null;
+  manual: boolean[];
 }
 
 const REPEAT_MODES: readonly RepeatMode[] = ['off', 'all', 'one'];
@@ -33,10 +36,12 @@ export function toSavedSession(
   position: number,
   now: Date = new Date(),
   source: QueueSource | null = null,
+  manual: readonly boolean[] = [],
 ): SavedPlayerSession | null {
   if (queue.length === 0 || cursor.index < 0 || cursor.index >= queue.length) {
     return null;
   }
+  const marks = queue.map((_, index) => manual[index] === true);
   return {
     v: 1,
     ids: queue.map((track) => track.id),
@@ -47,6 +52,7 @@ export function toSavedSession(
     position: Number.isFinite(position) && position > 0 ? Math.floor(position) : 0,
     savedAt: now.toISOString(),
     ...(source ? { source } : {}),
+    ...(marks.some(Boolean) ? { manual: marks } : {}),
   };
 }
 
@@ -72,6 +78,10 @@ export function parseSavedSession(raw: string | null): SavedPlayerSession | null
   }
   const order = Array.isArray(data.order) ? data.order.filter((i) => Number.isInteger(i)) : [];
   const source = normalizeQueueSource(data.source);
+  const manual =
+    Array.isArray(data.manual) && data.manual.length === data.ids.length
+      ? data.manual.map((mark) => mark === true)
+      : undefined;
   return {
     v: 1,
     ids: data.ids,
@@ -82,6 +92,7 @@ export function parseSavedSession(raw: string | null): SavedPlayerSession | null
     position: typeof data.position === 'number' && data.position > 0 ? data.position : 0,
     savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',
     ...(source ? { source } : {}),
+    ...(manual ? { manual } : {}),
   };
 }
 
@@ -94,11 +105,13 @@ export function restoreQueue(saved: SavedPlayerSession, catalog: readonly Track[
   const byId = new Map(catalog.map((track) => [track.id, track]));
   const remap = new Map<number, number>();
   const tracks: Track[] = [];
+  const manual: boolean[] = [];
   saved.ids.forEach((id, oldIndex) => {
     const track = byId.get(id);
     if (track) {
       remap.set(oldIndex, tracks.length);
       tracks.push(track);
+      manual.push(saved.manual?.[oldIndex] === true);
     }
   });
   if (tracks.length === 0) {
@@ -129,6 +142,7 @@ export function restoreQueue(saved: SavedPlayerSession, catalog: readonly Track[
     cursor: { index, shuffle, repeat: saved.repeat, order, cursor: cursorPosition },
     position,
     source: saved.source ?? null,
+    manual,
   };
 }
 

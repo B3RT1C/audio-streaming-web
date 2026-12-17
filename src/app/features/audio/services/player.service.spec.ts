@@ -7,7 +7,7 @@ import { PLAYBACK_LOG_KEY, readPlaybackLog, safeStreamUrl } from '../utils/playb
 import { PLAYER_SESSION_STORAGE_KEY } from '../utils/player-session';
 import { OfflineService } from './offline.service';
 import { PlaybackResolver } from './playback-resolver';
-import { detectVolumeSupport, PlayerService, VOLUME_BEFORE_MUTE_KEY, VOLUME_STORAGE_KEY } from './player.service';
+import { detectVolumeSupport, phoneUsesOneDecoder, PlayerService, VOLUME_BEFORE_MUTE_KEY, VOLUME_STORAGE_KEY } from './player.service';
 
 describe('PlayerService', () => {
   beforeEach(() => {
@@ -230,7 +230,7 @@ describe('PlayerService', () => {
     expect(service.queueSource()).toBeNull();
   });
 
-  it('plays a track next or adds it to the end of the queue', () => {
+  it('plays a track next, and stacks songs added by hand at the front of the queue', () => {
     const service = TestBed.inject(PlayerService);
     const audio = fakeAudio();
     service.bind(audio as unknown as HTMLAudioElement);
@@ -238,8 +238,10 @@ describe('PlayerService', () => {
 
     service.playTracks(tracks, 1);
     service.addToQueue(extra(9));
+    service.addToQueue(extra(10));
     service.playNext(extra(8));
-    expect(service.queue().map((t) => t.id)).toEqual([1, 8, 2, 9]);
+    expect(service.queue().map((t) => t.id)).toEqual([1, 8, 9, 10, 2]);
+    expect(service.playOrder().map((item) => item.manual)).toEqual([false, false, true, true, false]);
     expect(service.current()?.id).toBe(1);
     service.next();
     expect(service.current()?.id).toBe(8);
@@ -250,6 +252,27 @@ describe('PlayerService', () => {
     expect(order[order.indexOf(8) + 1]).toBe(7);
     service.next();
     expect(service.current()?.id).toBe(7);
+  });
+
+  it('keeps later hand-added songs behind the ones already waiting, including while shuffled', () => {
+    const service = TestBed.inject(PlayerService);
+    service.bind(fakeAudio() as unknown as HTMLAudioElement);
+    const extra = (id: number) => ({ ...tracks[0], id, title: `X${id}` });
+    service.playTracks(tracks, 1);
+    service.toggleShuffle();
+    service.addToQueue(extra(9));
+    service.addToQueue(extra(10));
+    const waiting = service.playOrder().filter((item) => !item.current);
+    expect(waiting.slice(0, 2).map((item) => item.track.id)).toEqual([9, 10]);
+    expect(waiting.slice(0, 2).every((item) => item.manual)).toBe(true);
+    expect(waiting.slice(2).every((item) => !item.manual)).toBe(true);
+    const first = service.playOrder().find((item) => item.track.id === 9);
+    service.removeAt(first?.index ?? -1);
+    const still = service.playOrder().filter((item) => !item.current);
+    expect(still[0]?.track.id).toBe(10);
+    expect(still[0]?.manual).toBe(true);
+    expect(still.some((item) => item.track.id === 9)).toBe(false);
+    expect(service.queue().some((track) => track.id === 1)).toBe(true);
   });
 
   it('starts playing when something is queued with nothing loaded', () => {
@@ -488,5 +511,160 @@ describe('PlayerService', () => {
     TestBed.tick();
     expect(audio.volume).toBe(1);
     localStorage.removeItem('audio-streaming.loudness');
+  });
+
+  it('starts the next song on the standby element when the current one ends', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 30;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    const bench = fakeAudio();
+    service.bind(audio as unknown as HTMLAudioElement, bench as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+
+    expect(String(bench.src)).toContain('/audios/2');
+    audio.currentTime = 30;
+    listeners.get('ended')?.forEach((handler) => handler());
+
+    expect(service.current()?.id).toBe(2);
+    expect(bench.play).toHaveBeenCalled();
+    expect(String(bench.src)).toContain('/audios/2');
+  });
+
+  it('resumes in the same turn when the phone pauses playback with the screen off', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 200;
+    audio.currentTime = 40;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+    audio.play.mockClear();
+
+    const previous = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      listeners.get('pause')?.forEach((handler) => handler());
+      expect(audio.play).toHaveBeenCalled();
+    } finally {
+      if (previous) {
+        Object.defineProperty(document, 'visibilityState', previous);
+      } else {
+        delete (document as { visibilityState?: string }).visibilityState;
+      }
+    }
+  });
+
+  it('puts the song back where it was when a pause jumps to the intro', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 200;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+
+    audio.currentTime = 25;
+    listeners.get('timeupdate')?.forEach((handler) => handler());
+    audio.play.mockClear();
+    audio.currentTime = 0;
+    listeners.get('pause')?.forEach((handler) => handler());
+
+    expect(audio.currentTime).toBe(25);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not keep restarting the opening second after a stall', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 200;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    service.bind(audio as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+    audio.play.mockClear();
+
+    audio.currentTime = 0.2;
+    listeners.get('pause')?.forEach((handler) => handler());
+    expect(audio.play).toHaveBeenCalledTimes(1);
+
+    audio.play.mockClear();
+    audio.currentTime = 0;
+    listeners.get('pause')?.forEach((handler) => handler());
+    listeners.get('waiting')?.forEach((handler) => handler());
+    expect(audio.play).not.toHaveBeenCalled();
+  });
+
+  it('keeps the same audio element when a song ends with the screen off', () => {
+    const service = TestBed.inject(PlayerService);
+    const listeners = new Map<string, (() => void)[]>();
+    const audio = fakeAudio();
+    audio.duration = 30;
+    audio.addEventListener = vi.fn((type: string, handler: () => void) => {
+      listeners.set(type, [...(listeners.get(type) ?? []), handler]);
+    });
+    const bench = fakeAudio();
+    service.bind(audio as unknown as HTMLAudioElement, bench as unknown as HTMLAudioElement);
+    service.playTracks(tracks, 1);
+    audio.play.mockClear();
+    audio.load.mockClear();
+
+    const previous = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      audio.currentTime = 30;
+      listeners.get('ended')?.forEach((handler) => handler());
+      expect(bench.play).not.toHaveBeenCalled();
+      expect(audio.load).not.toHaveBeenCalled();
+      expect(audio.play).toHaveBeenCalled();
+      expect(String(audio.src)).toContain('/audios/2');
+      expect(service.current()?.id).toBe(2);
+    } finally {
+      if (previous) {
+        Object.defineProperty(document, 'visibilityState', previous);
+      } else {
+        delete (document as { visibilityState?: string }).visibilityState;
+      }
+    }
+  });
+
+  it('plays through the phone player and leaves the page audio element silent', () => {
+    const commands: string[] = [];
+    const host = window as unknown as { MusicaAndroid?: { command: (json: string) => void } };
+    host.MusicaAndroid = { command: (json) => commands.push(json) };
+    try {
+      const service = TestBed.inject(PlayerService);
+      const audio = fakeAudio();
+      service.bind(audio as unknown as HTMLAudioElement);
+      service.playTracks(tracks, 1);
+      expect(audio.play).not.toHaveBeenCalled();
+      expect(audio.src).toBe('');
+      const payload = commands.map((json) => JSON.parse(json)).find((item) => item.cmd === 'sync');
+      expect(payload.playing).toBe(true);
+      expect(payload.restart).toBe(true);
+      expect(payload.items[0].url).toContain('/audios/1');
+      expect(payload.items[1].url).toContain('/audios/2');
+      expect(payload.items[0].mime).toBe('audio/mpeg');
+    } finally {
+      delete host.MusicaAndroid;
+    }
+  });
+});
+
+describe('phoneUsesOneDecoder', () => {
+  it('is true only for a phone browser', () => {
+    expect(phoneUsesOneDecoder('Mozilla/5.0 (Linux; Android 14; Pixel)')).toBe(true);
+    expect(phoneUsesOneDecoder('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe(true);
+    expect(phoneUsesOneDecoder('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(false);
   });
 });

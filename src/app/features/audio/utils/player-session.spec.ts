@@ -63,4 +63,18 @@ describe('player session', () => {
     const old = { ...toSavedSession(queue, cursor, 0)!, source: { kind: 'bogus' } };
     expect(restoreQueue(parseSavedSession(JSON.stringify(old))!, queue)?.source).toBeNull();
   });
+
+  it('remembers which songs were added by hand', () => {
+    const cursor = { index: 0, shuffle: false, repeat: 'off' as const, order: [], cursor: 0 };
+    const saved = toSavedSession(queue, cursor, 0, new Date(), null, [false, true, true]);
+    const restored = restoreQueue(parseSavedSession(JSON.stringify(saved))!, queue);
+    expect(restored?.manual).toEqual([false, true, true]);
+    const dropped = restoreQueue(saved!, [track(10), track(30)]);
+    expect(dropped?.manual).toEqual([false, true]);
+    expect(restoreQueue(parseSavedSession(JSON.stringify(toSavedSession(queue, cursor, 0)!))!, queue)?.manual).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
 });

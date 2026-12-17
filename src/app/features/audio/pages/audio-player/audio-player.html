@@ -93,7 +93,7 @@
               <button type="button" class="btn btn-ghost" (click)="reordering.set(false)">Listo</button>
             }
             <div class="menu-anchor">
-              <button type="button" class="more" aria-label="Opciones de la lista" [attr.aria-expanded]="playlistMenu()" (click)="playlistMenu.set(!playlistMenu())">
+              <button type="button" class="more" aria-label="Opciones de la lista" [attr.aria-expanded]="playlistMenu()" (click)="playlistSortOpen.set(false); playlistMenu.set(!playlistMenu())">
                 <span></span><span></span><span></span>
               </button>
               @if (playlistMenu()) {
@@ -124,14 +124,23 @@
           <p class="offline-status">{{ playlistOfflineCount() }} de {{ playlistEntries().length }} disponibles sin conexión</p>
         }
         <div class="list-tools">
-          <label class="sort-row">
+          <div class="sort-row">
             <span>Ordenar</span>
-            <select [value]="reordering() ? 'manual' : playlistSort()" (change)="onPlaylistSort($event)" aria-label="Ordenar la playlist">
-              @for (option of playlistSortOptions; track option.value) {
-                <option [value]="option.value" [selected]="option.value === (reordering() ? 'manual' : playlistSort())">{{ option.label }}</option>
+            <div class="sort-menu">
+              <button type="button" class="sort-trigger" aria-haspopup="listbox" [attr.aria-expanded]="playlistSortOpen()" aria-label="Ordenar la playlist" (click)="playlistSortOpen.set(!playlistSortOpen())">
+                <span>{{ playlistSortLabel() }}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              @if (playlistSortOpen()) {
+                <button type="button" class="menu-backdrop" aria-label="Cerrar orden" (click)="playlistSortOpen.set(false)"></button>
+                <div class="sort-drop" role="listbox" aria-label="Ordenar la playlist">
+                  @for (option of playlistSortOptions; track option.value) {
+                    <button type="button" role="option" [attr.aria-selected]="option.value === (reordering() ? 'manual' : playlistSort())" [class.on]="option.value === (reordering() ? 'manual' : playlistSort())" (click)="onPlaylistSort(option.value)">{{ option.label }}</button>
+                  }
+                </div>
               }
-            </select>
-          </label>
+            </div>
+          </div>
         </div>
         <app-audio-list
           [entries]="playlistEntries()"
@@ -530,6 +539,41 @@
             <span class="more-copy"><span class="more-title">Subir música</span><span class="more-sub">Archivos de audio desde este dispositivo</span></span>
           </button>
         </div>
+        <section class="settings-box" aria-labelledby="server-title">
+          <h2 id="server-title" class="group-title">Servidor</h2>
+          <p class="hint">Elige de dónde salen las canciones. Casa es la Wi-Fi de casa y Tailscale funciona fuera. Una IP suelta usa el puerto 8088 y la ruta /musica.</p>
+          @if (!appShell()) {
+            <div class="server-row">
+              <label>
+                <input type="radio" name="server" [checked]="serverBook().selectedId == null" (change)="chooseThisPage()">
+                <span class="setting-copy">
+                  <span class="setting-title">Esta página</span>
+                  <span class="setting-sub">La dirección desde la que está abierta la web</span>
+                </span>
+              </label>
+            </div>
+          }
+          @for (server of serverBook().servers; track server.id) {
+            <div class="server-row">
+              <label>
+                <input type="radio" name="server" [checked]="serverBook().selectedId === server.id" (change)="chooseServer(server.id)">
+                <span class="setting-copy">
+                  <span class="setting-title">{{ server.name }}</span>
+                  <span class="setting-sub">{{ server.url }}</span>
+                </span>
+              </label>
+              <button type="button" class="text-action" (click)="deleteServer(server.id)">Quitar</button>
+            </div>
+          }
+          <form class="server-add" (submit)="saveServer($event)">
+            <input class="field-input" type="text" maxlength="40" autocomplete="off" placeholder="Nombre" aria-label="Nombre del servidor" [value]="serverName()" (input)="serverName.set(inputValue($event))">
+            <input class="field-input" type="text" autocomplete="off" spellcheck="false" placeholder="IP o dirección" aria-label="Dirección del servidor" [value]="serverAddress()" (input)="serverAddress.set(inputValue($event))">
+            <button type="submit" class="btn btn-primary">Guardar servidor</button>
+          </form>
+          @if (serverNote()) {
+            <p class="hint" role="status">{{ serverNote() }}</p>
+          }
+        </section>
         <section class="settings-box" aria-labelledby="sound-title">
           <h2 id="sound-title" class="group-title">Ajustes de sonido</h2>
           <label class="setting-row">

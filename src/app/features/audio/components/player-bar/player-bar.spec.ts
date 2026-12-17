@@ -107,7 +107,10 @@ describe('PlayerBar', () => {
     fixture.detectChanges();
     fixture.componentInstance.open();
     fixture.detectChanges();
+    fixture.componentInstance.toggleQueue(new Event('click'));
+    fixture.detectChanges();
     await new Promise((resolve) => setTimeout(resolve));
+    fixture.componentInstance.scrollQueueToStart();
     const list = (fixture.nativeElement as HTMLElement).querySelector('.queue-scroll') as HTMLElement;
     expect(fixture.componentInstance.queueStart()).toBe(147);
     expect(list.scrollTop).toBe(147 * 58);
