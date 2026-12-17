@@ -50,6 +50,8 @@ export interface PlayOrderItem {
   index: number;
   track: Track;
   current: boolean;
+  /** Added with «Añadir a la cola», not part of the list that was playing. */
+  manual: boolean;
 }
 
 @Injectable({
@@ -88,14 +90,31 @@ export class PlayerService {
   private audioSessionBound = false;
   private hiddenRetries = 0;
   private hiddenRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  private static readonly MAX_HIDDEN_RETRIES = 4;
+  private static readonly MAX_HIDDEN_RETRIES = 8;
+  /** Switch only in the last instant, and only while hidden, so the ending is not cut off. */
+  private static readonly HANDOFF_SECONDS = 0.35;
+  /** Second element holds the next song. It stays on metadata until this one has buffer to spare. */
+  private bench: HTMLAudioElement | null = null;
+  private benchTrackId: number | null = null;
+  private benchReady = false;
+  private readonly watched = new Set<HTMLAudioElement>();
+  private handoff = false;
+  private lastWidgetPush = 0;
+  private lastPositionPublish = 0;
+  /** Furthest position actually heard. A jump back to 0 must not replay the intro. */
+  private anchor = 0;
+  /** One recovery play while the opening second is still buffering. More than that loops it. */
+  private openingHeld = false;
+  /** The phone player should reload the file, not only refresh the songs that follow. */
+  private nativeRestart = false;
+  private nativePosition = 0;
+  /** True after the phone player has been started, so later queue edits reach it. */
+  private nativeEngaged = false;
   /** Bumps when the track changes so a late cover does not label the next song. */
   private artworkToken = 0;
   /** Track whose lock-screen cover was already requested, so metadata refreshes do not read the file again. */
   private artworkTrackId: number | null = null;
   private sessionArtwork: MediaImage[] = [];
-  private prefetchedId: number | null = null;
-  private prefetchAbort: AbortController | null = null;
   private readonly cursorState = signal<QueueCursor>(createQueueCursor(0, -1));
   private readonly onPageHide = () => {
     this.capturePosition();
@@ -111,9 +130,13 @@ export class PlayerService {
   readonly queue = signal<Track[]>([]);
   /** Where the queue came from; null after a single-song start, «Vaciar cola» or an empty queue. */
   readonly queueSource = signal<QueueSource | null>(null);
+  /** Parallel to `queue`: true when that slot was added with «Añadir a la cola». */
+  private readonly manual = signal<boolean[]>([]);
   readonly currentTime = signal(0);
   readonly duration = signal(0);
   readonly playing = signal(false);
+  /** True while the current song is waiting on the network or the decoder. */
+  readonly buffering = signal(false);
   readonly error = signal('');
   readonly sleepMode = signal<SleepMode>('off');
   /** Epoch ms when a minutes-based sleep timer pauses playback; 0 when not counting down. */
@@ -138,11 +161,13 @@ export class PlayerService {
       cursor.shuffle && cursor.order.length === tracks.length
         ? cursor.order
         : tracks.map((_, index) => index);
+    const manual = this.manual();
     return indices
       .map((index) => ({
         index,
         track: tracks[index],
         current: index === cursor.index,
+        manual: manual[index] === true,
       }))
       .filter((item): item is PlayOrderItem => item.track != null);
   });
@@ -153,6 +178,7 @@ export class PlayerService {
       this.queue();
       this.cursorState();
       this.queueSource();
+      this.manual();
       if (this.sessionRestoreTried) {
         this.saveSession();
       }
@@ -178,6 +204,7 @@ export class PlayerService {
       return false;
     }
     this.queue.set(restored.tracks);
+    this.manual.set(restored.manual);
     this.queueSource.set(restored.source);
     this.cursorState.set(restored.cursor);
     this.loadCurrent(false);
@@ -208,6 +235,12 @@ export class PlayerService {
     const value = this.effectiveVolume();
     if (this.audio) {
       this.audio.volume = value;
+    }
+    if (this.bench) {
+      this.bench.volume = value;
+    }
+    if (this.nativeActive() && this.intendedPlaying) {
+      this.nativeCommand({ cmd: 'volume', volume: value });
     }
   });
 
@@ -242,8 +275,12 @@ export class PlayerService {
   setVolume(value: number): void {
     const next = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 1));
     this.volume.set(next);
+    const level = this.effectiveVolume();
     if (this.audio) {
-      this.audio.volume = this.effectiveVolume();
+      this.audio.volume = level;
+    }
+    if (this.bench) {
+      this.bench.volume = level;
     }
     try {
       localStorage.setItem(VOLUME_STORAGE_KEY, String(next));
@@ -252,22 +289,58 @@ export class PlayerService {
     }
   }
 
-  bind(audio: HTMLAudioElement): void {
+  bind(audio: HTMLAudioElement, bench: HTMLAudioElement | null = null): void {
+    if (bench && bench !== audio) {
+      bench.preload = 'auto';
+      this.bench = bench;
+      this.watch(bench);
+    }
     if (this.audio === audio) {
       return;
     }
     this.audio = audio;
+    audio.preload = 'auto';
     audio.volume = this.effectiveVolume();
+    this.watch(audio);
+    this.installMediaSession();
+    this.installAudioSession();
+    this.bindPageHide();
+    this.report.retryPending();
+    if (this.current()) {
+      const restoredPosition = this.pendingSeek;
+      this.loadCurrent(false);
+      this.pendingSeek = restoredPosition;
+    }
+  }
+
+  /** Listeners stay on both elements. Events from the one that is not sounding are ignored. */
+  private watch(audio: HTMLAudioElement): void {
+    if (this.watched.has(audio)) {
+      return;
+    }
+    this.watched.add(audio);
     audio.addEventListener('timeupdate', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
       const position = audio.currentTime || 0;
       this.currentTime.set(position);
+      if (position >= 1) {
+        this.anchor = position;
+        this.openingHeld = false;
+      }
       this.report.sample(position, !audio.paused);
       this.publishPosition();
       if (Date.now() - this.lastSessionSave > PlayerService.SESSION_SAVE_EVERY_MS) {
         this.saveSession();
       }
+      this.feedBench(audio);
+      this.maybeKeepAlive(audio);
     });
     audio.addEventListener('loadedmetadata', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
       const nextDuration = audio.duration;
       this.duration.set(Number.isFinite(nextDuration) ? nextDuration : 0);
       if (this.pendingSeek > 0) {
@@ -282,16 +355,22 @@ export class PlayerService {
       this.publishPosition();
     });
     audio.addEventListener('playing', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
       this.failedInARow = 0;
       if (this.error()) {
         this.error.set('');
       }
       this.hiddenRetries = 0;
+      this.buffering.set(false);
       this.publishMetadata();
       this.upgradeCurrentArtwork();
-      this.prefetchUpcoming();
     });
     audio.addEventListener('play', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
       if (this.interruptHold && this.platformInterrupted()) {
         audio.pause();
         return;
@@ -300,33 +379,54 @@ export class PlayerService {
       this.publishPlaybackState();
     });
     audio.addEventListener('pause', () => {
-      this.playing.set(false);
-      this.publishPlaybackState();
-      if (!this.intendedPlaying || audio.ended || audio.readyState === 0 || this.interruptHold) {
+      if (audio !== this.audio || this.nativeActive()) {
         return;
       }
-      // A call or another app pauses us. The screen turning off is a different pause: keep going.
-      if (this.platformInterrupted() || document.visibilityState === 'visible') {
+      const atEnd = this.reachedEnd(audio);
+      if (!this.intendedPlaying || atEnd || this.interruptHold) {
+        this.playing.set(false);
+        this.buffering.set(false);
+        this.publishPlaybackState();
+        return;
+      }
+      if (this.platformInterrupted()) {
+        this.playing.set(false);
+        this.publishPlaybackState();
         this.reactToInterruption();
         return;
       }
-      this.retryHiddenPlay();
+      // The phone paused us (screen off, or the pause arrived before the page was hidden).
+      // play() has to happen in this turn: a timer does not run once the screen is off.
+      this.publishPlaybackState();
+      this.resumeInPlace(audio);
+    });
+    audio.addEventListener('waiting', () => {
+      if (audio !== this.audio || this.nativeActive() || !this.intendedPlaying) {
+        return;
+      }
+      this.buffering.set(true);
+      if ((audio.currentTime || 0) < 1 && this.anchor < 1) {
+        return;
+      }
+      // A rebuffer is not a pause. Calling play() here cuts the song into little gaps.
+      if (audio.paused && !this.reachedEnd(audio)) {
+        this.resumeInPlace(audio);
+      }
     });
     audio.addEventListener('ended', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
       const position = Number.isFinite(audio.currentTime) ? audio.currentTime : this.currentTime();
       this.report.sample(position, true);
       this.onEnded();
     });
-    audio.addEventListener('error', () => this.onMediaError(audio));
-    this.installMediaSession();
-    this.installAudioSession();
-    this.bindPageHide();
-    this.report.retryPending();
-    if (this.current()) {
-      const restoredPosition = this.pendingSeek;
-      this.loadCurrent(false);
-      this.pendingSeek = restoredPosition;
-    }
+    audio.addEventListener('error', () => {
+      if (audio !== this.audio || this.nativeActive()) {
+        return;
+      }
+      this.onMediaError(audio);
+    });
   }
 
   playTracks(tracks: Track[], startId?: number, origin?: PlayOrigin, source: QueueSource | null = null): void {
@@ -337,6 +437,7 @@ export class PlayerService {
       this.report.setOrigin(origin);
     }
     this.queue.set(tracks);
+    this.manual.set(Array(tracks.length).fill(false));
     this.queueSource.set(source);
     this.cursorState.set(
       replaceQueue(tracks.length, startIndex, this.cursorState(), Math.random),
@@ -364,6 +465,7 @@ export class PlayerService {
       this.report.setOrigin(origin);
     }
     this.queue.set(tracks);
+    this.manual.set(Array(tracks.length).fill(false));
     this.queueSource.set(source);
     this.cursorState.set({
       index: order[0] ?? 0,
@@ -381,7 +483,10 @@ export class PlayerService {
     this.insertTrack(track, 'next');
   }
 
-  /** Appends the track at the end of what is left to play. */
+  /**
+   * Puts the track at the front of what is left to play.
+   * Further songs added this way line up behind that one, still ahead of the list.
+   */
   addToQueue(track: Track): void {
     this.insertTrack(track, 'end');
   }
@@ -391,8 +496,13 @@ export class PlayerService {
     const cursor = this.cursorState();
     if (tracks.length === 0 || cursor.index < 0 || !this.current()) {
       this.playTracks([track], track.id);
+      if (where === 'end') {
+        this.manual.set([true]);
+      }
       return;
     }
+    const flags = this.manualFlags(tracks.length);
+    const byHand = where === 'end';
     if (cursor.shuffle) {
       const order =
         cursor.order.length === tracks.length
@@ -400,22 +510,52 @@ export class PlayerService {
           : shuffledIndices(tracks.length, cursor.index, Math.random);
       const position = Math.max(0, order.indexOf(cursor.index));
       const added = tracks.length;
-      if (where === 'next') {
-        order.splice(position + 1, 0, added);
-      } else {
-        order.push(added);
-      }
+      order.splice(this.queueInsertAt(order, position, flags, byHand), 0, added);
       this.queue.set([...tracks, track]);
+      this.manual.set([...flags, byHand]);
       this.cursorState.set({ ...cursor, order, cursor: position });
+      this.primeBench();
       return;
     }
-    const at = where === 'next' ? cursor.index + 1 : tracks.length;
-    const nextQueue = [...tracks.slice(0, at), track, ...tracks.slice(at)];
-    this.queue.set(nextQueue);
+    const at = this.queueInsertAt(tracks.map((_, index) => index), cursor.index, flags, byHand);
+    this.queue.set([...tracks.slice(0, at), track, ...tracks.slice(at)]);
+    this.manual.set([...flags.slice(0, at), byHand, ...flags.slice(at)]);
     this.cursorState.set({ ...cursor });
+    this.primeBench();
+  }
+
+  /** Index in `order` where a new song goes. Manual adds sit behind the ones already waiting. */
+  private queueInsertAt(order: readonly number[], currentPos: number, flags: readonly boolean[], manual: boolean): number {
+    let at = currentPos + 1;
+    if (manual) {
+      while (at < order.length && flags[order[at]] === true) {
+        at += 1;
+      }
+    }
+    return at;
+  }
+
+  private manualFlags(length: number): boolean[] {
+    const flags = this.manual();
+    return Array.from({ length }, (_, index) => flags[index] === true);
   }
 
   toggle(): void {
+    if (this.nativeActive()) {
+      if (this.queue().length === 0) {
+        return;
+      }
+      if (!this.current()) {
+        this.playTracks(this.queue(), this.queue()[0]?.id, undefined, this.queueSource());
+        return;
+      }
+      if (this.playing()) {
+        this.pause();
+      } else {
+        this.resume();
+      }
+      return;
+    }
     const audio = this.audio;
     if (!audio) {
       return;
@@ -436,6 +576,9 @@ export class PlayerService {
 
   next(): void {
     this.capturePosition();
+    if (this.startFollowing('next')) {
+      return;
+    }
     this.applyAdvance('next');
   }
 
@@ -461,42 +604,101 @@ export class PlayerService {
   }
 
   seek(seconds: number): void {
-    const audio = this.audio;
-    if (!audio || !Number.isFinite(seconds)) {
+    if (!Number.isFinite(seconds)) {
       return;
     }
     this.capturePosition();
-    const duration = Number.isFinite(audio.duration) ? audio.duration : this.duration();
+    const audio = this.audio;
+    const duration = !this.nativeActive() && audio && Number.isFinite(audio.duration) ? audio.duration : this.duration();
     const next = Math.min(Math.max(0, seconds), duration || seconds);
     this.report.seek(next);
-    audio.currentTime = next;
     this.currentTime.set(next);
-    this.publishPosition();
+    this.anchor = next;
+    this.openingHeld = next < 1;
+    if (this.nativeActive()) {
+      this.nativeCommand({ cmd: 'seek', position: next });
+      return;
+    }
+    if (!audio) {
+      return;
+    }
+    audio.currentTime = next;
+    this.publishPosition(true);
   }
 
   toggleShuffle(): void {
     const enabled = !this.cursorState().shuffle;
     this.cursorState.update((cursor) => withShuffle(cursor, this.queue().length, enabled));
+    this.primeBench();
   }
 
   cycleRepeat(): void {
     this.cursorState.update((cursor) => ({ ...cursor, repeat: nextRepeatMode(cursor.repeat) }));
+    this.primeBench();
   }
 
   stop(): void {
-    const audio = this.audio;
-    if (!audio) {
-      this.playing.set(false);
-      this.currentTime.set(0);
-      return;
-    }
     this.capturePosition();
     this.report.seek(0);
+    this.currentTime.set(0);
+    this.anchor = 0;
+    this.playing.set(false);
+    if (this.nativeActive()) {
+      this.intendedPlaying = false;
+      this.nativeCommand({ cmd: 'stop' });
+      return;
+    }
+    const audio = this.audio;
+    if (!audio) {
+      return;
+    }
     audio.pause();
     audio.currentTime = 0;
-    this.currentTime.set(0);
-    this.playing.set(false);
     this.publishPlaybackState();
+  }
+
+  /** Drops one queue row. The same song can sit in the list and also be added by hand. */
+  removeAt(index: number): void {
+    const tracks = this.queue();
+    if (index < 0 || index >= tracks.length) {
+      return;
+    }
+    const cursor = this.cursorState();
+    const wasCurrent = cursor.index === index;
+    const wasPlaying = this.playing();
+    const flags = this.manualFlags(tracks.length);
+    const nextQueue = tracks.filter((_, at) => at !== index);
+    this.queue.set(nextQueue);
+    this.manual.set(flags.filter((_, at) => at !== index));
+    if (wasCurrent) {
+      this.capturePosition();
+    }
+    if (nextQueue.length === 0) {
+      this.queueSource.set(null);
+      this.cursorState.set(createQueueCursor(0, -1));
+      this.report.close(false);
+      this.clearElement();
+      this.primeBench();
+      return;
+    }
+    const shift = (old: number) => (old > index ? old - 1 : old);
+    const nextIndex = wasCurrent ? Math.min(index, nextQueue.length - 1) : shift(cursor.index);
+    if (cursor.shuffle && cursor.order.length === tracks.length) {
+      const order = cursor.order.filter((at) => at !== index).map(shift);
+      this.cursorState.set({
+        ...cursor,
+        index: nextIndex,
+        order,
+        cursor: Math.max(0, order.indexOf(nextIndex)),
+      });
+    } else {
+      this.cursorState.set({ ...cursor, index: nextIndex });
+    }
+    if (wasCurrent) {
+      this.loadCurrent(wasPlaying);
+      return;
+    }
+    this.primeBench();
   }
 
   removeTrack(id: number): void {
@@ -508,8 +710,13 @@ export class PlayerService {
     const currentId = this.current()?.id;
     const wasCurrent = currentId === id;
     const wasPlaying = this.playing();
-    const nextQueue = tracks.filter((track) => track.id !== id);
+    const flags = this.manualFlags(tracks.length);
+    const kept = tracks
+      .map((track, index) => ({ track, manual: flags[index] }))
+      .filter((item) => item.track.id !== id);
+    const nextQueue = kept.map((item) => item.track);
     this.queue.set(nextQueue);
+    this.manual.set(kept.map((item) => item.manual));
     if (wasCurrent) {
       this.capturePosition();
     }
@@ -518,6 +725,7 @@ export class PlayerService {
       this.cursorState.set(createQueueCursor(0, -1));
       this.report.close(false);
       this.clearElement();
+      this.primeBench();
       return;
     }
     const keptIndex = nextQueue.findIndex((track) => track.id === currentId);
@@ -525,7 +733,9 @@ export class PlayerService {
     this.cursorState.set(replaceQueue(nextQueue.length, nextIndex, this.cursorState(), Math.random));
     if (wasCurrent) {
       this.loadCurrent(wasPlaying);
+      return;
     }
+    this.primeBench();
   }
 
   /** Drops everything except the song that is playing (Spotify's "clear queue"). */
@@ -535,8 +745,10 @@ export class PlayerService {
       return;
     }
     this.queue.set([current]);
+    this.manual.set([this.manual()[this.cursorState().index] === true]);
     this.queueSource.set(null);
     this.cursorState.update((cursor) => ({ ...cursor, index: 0, order: cursor.shuffle ? [0] : [], cursor: 0 }));
+    this.primeBench();
   }
 
   syncCatalog(tracks: Track[]): void {
@@ -566,7 +778,14 @@ export class PlayerService {
     const position = this.audio && Number.isFinite(this.audio.currentTime) && this.audio.currentTime > 0
       ? this.audio.currentTime
       : this.pendingSeek || this.currentTime();
-    const saved = toSavedSession(this.queue(), this.cursorState(), position, new Date(), this.queueSource());
+    const saved = toSavedSession(
+      this.queue(),
+      this.cursorState(),
+      position,
+      new Date(),
+      this.queueSource(),
+      this.manual(),
+    );
     writeSession(saved ? JSON.stringify(saved) : null);
   }
 
@@ -590,10 +809,20 @@ export class PlayerService {
       if (document.visibilityState === 'hidden') {
         this.onPageHide();
         this.publishMetadata();
+        const audio = this.audio;
+        if (this.intendedPlaying && audio?.paused && !this.interruptHold && !this.reachedEnd(audio)) {
+          this.resume();
+        }
         return;
       }
       const audio = this.audio;
       if (this.intendedPlaying && audio?.paused && !this.interruptHold) {
+        this.resume();
+      }
+    });
+    document.addEventListener('resume', () => {
+      const audio = this.audio;
+      if (this.intendedPlaying && audio?.paused && !this.interruptHold && !this.platformInterrupted()) {
         this.resume();
       }
     });
@@ -604,6 +833,9 @@ export class PlayerService {
       this.setSleep('off');
       this.report.close(true);
       this.pause();
+      return;
+    }
+    if (this.startFollowing('ended')) {
       return;
     }
     this.applyAdvance('ended');
@@ -623,6 +855,10 @@ export class PlayerService {
       this.sleepTimer = null;
     }
     this.sleepMode.set(mode);
+    if (this.nativeActive() && this.intendedPlaying) {
+      this.nativeRestart = false;
+      this.primeBench();
+    }
     if (typeof mode !== 'number') {
       this.sleepEndsAt.set(0);
       return;
@@ -716,6 +952,7 @@ export class PlayerService {
     }
     this.error.set(playbackErrorMessage(code));
     this.playing.set(false);
+    this.buffering.set(false);
     this.skipBrokenTrack();
   }
 
@@ -789,6 +1026,7 @@ export class PlayerService {
   }
 
   private loadCurrent(autoplay: boolean, end: 'completed' | 'changed' = 'changed'): void {
+    const startAt = this.pendingSeek;
     this.pendingSeek = 0;
     if (this.skipTimer != null) {
       clearTimeout(this.skipTimer);
@@ -809,7 +1047,30 @@ export class PlayerService {
     }
     this.report.open(track.id, end === 'completed');
     this.currentTime.set(0);
-    this.duration.set(track.durationSeconds ?? 0);
+      this.anchor = 0;
+      this.openingHeld = false;
+      this.duration.set(track.durationSeconds ?? 0);
+    if (this.nativeActive()) {
+      if (startAt > 0) {
+        this.currentTime.set(startAt);
+        this.anchor = startAt;
+      }
+      if (audio) {
+        audio.pause();
+        audio.src = '';
+        if (typeof audio.removeAttribute === 'function') {
+          audio.removeAttribute('src');
+        }
+      }
+      if (autoplay) {
+        this.intendedPlaying = true;
+        this.playing.set(true);
+        this.nativeRestart = true;
+        this.nativePosition = startAt;
+        this.primeBench();
+      }
+      return;
+    }
     this.publishMetadata();
     if (!audio) {
       return;
@@ -832,12 +1093,17 @@ export class PlayerService {
         this.playbackObjectUrl = url;
       }
       audio.src = url;
-      audio.load();
+      // load() drops the media session. With the screen off the next play() is then refused,
+      // so the element that just ended only receives a new source and play().
+      if (!(autoplay && typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+        audio.load();
+      }
       // The new file replaces the session title with its own tags, often empty ("Not provided").
       this.publishMetadata();
       if (autoplay) {
         this.resume();
       }
+      this.primeBench();
     };
     if (!this.offline.isSaved(track.id)) {
       apply(remote);
@@ -847,6 +1113,15 @@ export class PlayerService {
   }
 
   private resume(): void {
+    if (this.nativeActive()) {
+      this.interruptHold = false;
+      this.ducked.set(false);
+      this.intendedPlaying = true;
+      this.playing.set(true);
+      this.nativeRestart = false;
+      this.primeBench();
+      return;
+    }
     const audio = this.audio;
     if (!audio) {
       return;
@@ -856,6 +1131,9 @@ export class PlayerService {
     this.intendedPlaying = true;
     this.applySessionType();
     this.publishMetadata();
+    if (audio.readyState < 3) {
+      this.buffering.set(true);
+    }
     const pending = audio.play();
     if (pending && typeof pending.catch === 'function') {
       void pending.catch((reason: unknown) => {
@@ -863,7 +1141,10 @@ export class PlayerService {
           return;
         }
         if (reason instanceof Error && reason.name === 'AbortError') {
-          // A newer load replaced this one; the new request reports its own result.
+          // A newer load replaced this one. With the screen off that replacement may never start.
+          if (document.visibilityState === 'hidden' && this.intendedPlaying && !this.interruptHold) {
+            this.retryHiddenPlay();
+          }
           return;
         }
         if (this.interruptActive || this.platformInterrupted()) {
@@ -875,6 +1156,7 @@ export class PlayerService {
           return;
         }
         this.intendedPlaying = false;
+        this.buffering.set(false);
         this.logMediaError(audio, audio.error?.code ?? 0, `play() rejected: ${reason instanceof Error ? reason.name : String(reason)}`, 'play-rejected', 0);
         this.error.set(playbackErrorMessage(audio.error?.code ?? 0));
         this.playing.set(false);
@@ -883,21 +1165,24 @@ export class PlayerService {
   }
 
   private retryHiddenPlay(): void {
-    if (!this.intendedPlaying || this.hiddenRetries >= PlayerService.MAX_HIDDEN_RETRIES || this.hiddenRetryTimer != null) {
+    if (
+      !this.intendedPlaying
+      || this.interruptHold
+      || this.platformInterrupted()
+      || this.hiddenRetries >= PlayerService.MAX_HIDDEN_RETRIES
+      || this.hiddenRetryTimer != null
+    ) {
       return;
     }
     this.hiddenRetries += 1;
     this.hiddenRetryTimer = setTimeout(() => {
       this.hiddenRetryTimer = null;
       const audio = this.audio;
-      if (!this.intendedPlaying || !audio?.paused) {
+      if (!this.intendedPlaying || this.interruptHold || this.platformInterrupted() || !audio?.paused || this.reachedEnd(audio)) {
         return;
       }
-      const pending = audio.play();
-      if (pending && typeof pending.catch === 'function') {
-        void pending.catch(() => this.retryHiddenPlay());
-      }
-    }, 800);
+      this.resumeInPlace(audio);
+    }, 250);
   }
 
   private pause(): void {
@@ -907,8 +1192,12 @@ export class PlayerService {
       clearTimeout(this.hiddenRetryTimer);
       this.hiddenRetryTimer = null;
     }
+    if (this.nativeActive()) {
+      this.nativeCommand({ cmd: 'pause' });
+    }
     this.audio?.pause();
     this.playing.set(false);
+    this.buffering.set(false);
     this.publishPlaybackState();
   }
 
@@ -917,6 +1206,11 @@ export class PlayerService {
     this.currentTime.set(0);
     this.duration.set(0);
     this.playing.set(false);
+    this.buffering.set(false);
+    if (this.nativeActive()) {
+      this.nativeEngaged = false;
+      this.nativeCommand({ cmd: 'shutdown' });
+    }
     if (!audio) {
       return;
     }
@@ -928,13 +1222,14 @@ export class PlayerService {
   }
 
   private releaseLocalUrl(): void {
-    if (!this.playbackObjectUrl) {
+    const url = this.playbackObjectUrl;
+    this.playbackObjectUrl = null;
+    if (!url) {
       return;
     }
     if (typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(this.playbackObjectUrl);
+      URL.revokeObjectURL(url);
     }
-    this.playbackObjectUrl = null;
   }
 
   private installAudioSession(): void {
@@ -1053,6 +1348,10 @@ export class PlayerService {
   }
 
   private installMediaSession(): void {
+    this.installNativeSink();
+    if (this.nativeActive()) {
+      return;
+    }
     const session = navigator.mediaSession;
     if (!session) {
       return;
@@ -1073,6 +1372,20 @@ export class PlayerService {
     this.setHandler('seekforward', (details) => {
       this.seek(this.currentTime() + (details.seekOffset ?? 10));
     });
+    const host = window as Window & { __musicaWidget?: (action: string, seconds?: number) => void };
+    host.__musicaWidget = (action, seconds) => {
+      if (action === 'play') {
+        this.resume();
+      } else if (action === 'pause') {
+        this.pause();
+      } else if (action === 'next') {
+        this.next();
+      } else if (action === 'previous') {
+        this.previous();
+      } else if (action === 'seek' && seconds != null) {
+        this.seek(seconds);
+      }
+    };
   }
 
   private setHandler(
@@ -1087,8 +1400,12 @@ export class PlayerService {
   }
 
   private publishMetadata(): void {
+    if (this.nativeActive()) {
+      return;
+    }
     const session = navigator.mediaSession;
     if (!session || typeof MediaMetadata === 'undefined') {
+      this.publishPlaybackState();
       return;
     }
     const track = this.current();
@@ -1097,10 +1414,9 @@ export class PlayerService {
       this.publishPlaybackState();
       return;
     }
-    const secondary = trackSecondary(track);
-    const artist = track.artist?.trim() ?? '';
+    const artist = track.artist?.trim() || 'Música';
     const title = trackTitle(track);
-    const album = trackAlbum(track) || 'Música';
+    const album = trackAlbum(track) || trackSecondary(track) || 'Música';
     if (this.audio && typeof this.audio.setAttribute === 'function') {
       this.audio.setAttribute('title', title);
     }
@@ -1109,7 +1425,7 @@ export class PlayerService {
       : this.iconArtwork();
     session.metadata = new MediaMetadata({
       title,
-      artist: [secondary, artist].filter(Boolean).join(' · ') || 'Música',
+      artist,
       album,
       artwork,
     });
@@ -1133,36 +1449,435 @@ export class PlayerService {
   }
 
   /**
-   * Pulls the start of the following song so the next change does not wait on a cold file.
-   * One short range is enough for the disk cache; the player still streams the rest itself.
+   * Hidden pages stop running timers, so the next song has to start while this one is still
+   * audible. Only the last fraction of a second: starting earlier cuts the ending off.
    */
-  private prefetchUpcoming(): void {
-    if (typeof fetch !== 'function') {
+  private maybeKeepAlive(audio: HTMLAudioElement): void {
+    // A second element cannot take over while the phone has frozen the page: play() is refused
+    // and this song is already gone. The element that is sounding starts the next one itself.
+    if (this.nativeActive() || this.singleDecoder()) {
+      return;
+    }
+    if (!this.intendedPlaying || this.interruptHold || this.handoff) {
+      return;
+    }
+    if (this.sleepMode() === 'track') {
+      return;
+    }
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      return;
+    }
+    if (!this.durationTrusted(audio)) {
+      return;
+    }
+    const duration = audio.duration;
+    const left = duration - (audio.currentTime || 0);
+    if (left < 0 || left > PlayerService.HANDOFF_SECONDS) {
+      return;
+    }
+    if (this.repeat() === 'one') {
+      audio.currentTime = 0;
+      this.currentTime.set(0);
+      this.anchor = 0;
+      this.report.seek(0);
+      return;
+    }
+    this.startFollowing('ended');
+  }
+
+  /**
+   * Continues from the last heard position. Calling play() after a jump back to 0
+   * replays the intro, and calling it again on every buffer stall loops that intro.
+   */
+  private resumeInPlace(audio: HTMLAudioElement): void {
+    const position = audio.currentTime || 0;
+    if (this.anchor > 1 && position + 0.4 < this.anchor) {
+      this.pendingSeek = this.anchor;
+      try {
+        audio.currentTime = this.anchor;
+      } catch {
+        // Metadata is not in yet. loadedmetadata applies pendingSeek.
+      }
+    }
+    if ((audio.currentTime || 0) < 1 && this.anchor < 1) {
+      if (this.openingHeld) {
+        return;
+      }
+      this.openingHeld = true;
+    }
+    const pending = audio.play();
+    if (pending && typeof pending.catch === 'function') {
+      void pending.catch(() => {
+        if ((audio.currentTime || 0) < 1 && this.anchor < 1) {
+          this.openingHeld = false;
+        }
+        if (!this.intendedPlaying || this.interruptHold || this.platformInterrupted()) {
+          return;
+        }
+        if (document.visibilityState === 'visible' && this.anchor < 1) {
+          this.playing.set(false);
+          this.reactToInterruption();
+          return;
+        }
+        this.retryHiddenPlay();
+      });
+    }
+  }
+
+  private reachedEnd(audio: HTMLAudioElement): boolean {
+    if (audio.ended) {
+      return true;
+    }
+    if (!this.durationTrusted(audio)) {
+      return false;
+    }
+    return (audio.currentTime || 0) >= audio.duration - 0.3;
+  }
+
+  /** A short or partial duration at the start of a stream is not the end of the song. */
+  private durationTrusted(audio: HTMLAudioElement): boolean {
+    const reported = audio.duration;
+    if (!Number.isFinite(reported) || reported < 2) {
+      return false;
+    }
+    const known = this.current()?.durationSeconds ?? 0;
+    return !(known >= 8 && reported < known * 0.75);
+  }
+
+  /** The song that would play if this one finished, or null when the queue stops or repeats one. */
+  private followingTrack(): Track | null {
+    const result = advance(this.cursorState(), this.queue().length, 'ended', 0);
+    if (result.stopped || result.restart) {
+      return null;
+    }
+    return this.queue()[result.cursor.index] ?? null;
+  }
+
+  private primeBench(): void {
+    if (this.nativeActive()) {
+      const restart = this.nativeRestart;
+      if (!this.nativeEngaged && !restart && !this.intendedPlaying) {
+        this.nativeRestart = false;
+        return;
+      }
+      const position = restart ? this.nativePosition : this.currentTime();
+      this.nativeRestart = false;
+      this.nativeEngaged = true;
+      this.syncNative(restart, position);
+      return;
+    }
+    if (this.singleDecoder()) {
+      this.dropBench();
+      return;
+    }
+    const bench = this.bench;
+    if (!bench || bench === this.audio) {
+      return;
+    }
+    const next = this.followingTrack();
+    if (!next) {
+      this.benchTrackId = null;
+      if (this.elementSrc(bench)) {
+        bench.removeAttribute('src');
+        bench.load();
+      }
+      return;
+    }
+    if (this.benchTrackId === next.id && this.elementSrc(bench)) {
+      return;
+    }
+    this.benchTrackId = next.id;
+    this.benchReady = false;
+    bench.preload = 'metadata';
+    bench.volume = this.effectiveVolume();
+    if (this.offline.isSaved(next.id)) {
+      const id = next.id;
+      void this.resolver.preferLocal(id).then((url) => {
+        if (this.benchTrackId !== id || this.bench !== bench || this.audio === bench) {
+          return;
+        }
+        bench.preload = 'metadata';
+        bench.src = url;
+      });
+      return;
+    }
+    bench.src = this.resolver.resolvePlaybackUrl(next.id);
+  }
+
+  /** The next file stays on metadata until this song has buffer to spare, so it does not stutter. */
+  private feedBench(audio: HTMLAudioElement): void {
+    if (this.nativeActive() || this.singleDecoder()) {
+      return;
+    }
+    const bench = this.bench;
+    if (!bench || bench === audio || this.benchReady || !this.elementSrc(bench)) {
+      return;
+    }
+    const ahead = this.bufferedAhead(audio);
+    const duration = audio.duration;
+    const nearEnd = Number.isFinite(duration) && duration - (audio.currentTime || 0) <= 20;
+    if (ahead < 12 && !nearEnd) {
+      return;
+    }
+    this.benchReady = true;
+    bench.preload = 'auto';
+    bench.load();
+  }
+
+  /**
+   * Plays the already loaded standby element and makes it the current one.
+   * Returns false when there is nothing ready to take over, so the caller uses the normal path.
+   */
+  private startFollowing(reason: 'ended' | 'next'): boolean {
+    if (this.nativeActive() || this.singleDecoder()) {
+      return false;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return false;
+    }
+    if (this.handoff || !this.bench) {
+      return false;
+    }
+    const audio = this.audio;
+    const result = advance(
+      this.cursorState(),
+      this.queue().length,
+      reason,
+      reason === 'ended' ? (audio?.currentTime ?? 0) : 0,
+    );
+    if (result.stopped || result.restart) {
+      return false;
+    }
+    const next = this.queue()[result.cursor.index];
+    const bench = this.bench;
+    if (!audio || !next || !bench || bench === audio) {
+      return false;
+    }
+    this.handoff = true;
+    try {
+      if (this.benchTrackId !== next.id || !this.elementSrc(bench)) {
+        bench.preload = 'auto';
+        bench.src = this.resolver.resolvePlaybackUrl(next.id);
+        this.benchTrackId = next.id;
+      } else {
+        bench.preload = 'auto';
+      }
+      if (reason === 'ended' && audio && Number.isFinite(audio.duration)) {
+        this.report.sample(audio.duration, true);
+      }
+      this.loadGeneration += 1;
+      this.audio = bench;
+      this.bench = audio;
+      this.benchTrackId = null;
+      this.cursorState.set(result.cursor);
+      this.report.open(next.id, reason === 'ended');
+      this.currentTime.set(0);
+      this.anchor = 0;
+      this.openingHeld = false;
+      this.benchReady = false;
+      this.duration.set(next.durationSeconds ?? 0);
+      bench.volume = this.effectiveVolume();
+      this.intendedPlaying = true;
+      this.errorRetries = 0;
+      const pending = bench.play();
+      if (pending && typeof pending.catch === 'function') {
+        void pending.catch(() => {
+          if (!this.intendedPlaying || this.interruptHold || this.platformInterrupted()) {
+            return;
+          }
+          this.retryHiddenPlay();
+        });
+      }
+      if (audio && audio !== bench) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      if (typeof bench.setAttribute === 'function') {
+        bench.setAttribute('title', trackTitle(next));
+      }
+      this.publishMetadata();
+      this.primeBench();
+      return true;
+    } finally {
+      this.handoff = false;
+    }
+  }
+
+  private installNativeSink(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const host = window as Window & {
+      __musicaNative?: (queueIndex: number, position: number, duration: number, state: string) => void;
+    };
+    host.__musicaNative = (queueIndex, position, duration, state) => {
+      this.onNativePlayback(queueIndex, position, duration, state);
+    };
+  }
+
+  /** The phone player reports time and track changes. The page audio element stays silent. */
+  private onNativePlayback(queueIndex: number, position: number, duration: number, state: string): void {
+    if (!this.nativeActive()) {
+      return;
+    }
+    if (!this.intendedPlaying && state !== 'paused' && state !== 'ended' && state !== 'error') {
+      return;
+    }
+    if (Number.isFinite(position) && position >= 0) {
+      this.currentTime.set(position);
+      const looping = this.current();
+      if (position < 1 && this.anchor > 5 && looping) {
+        this.anchor = 0;
+        this.report.open(looping.id, true);
+      } else if (position >= 1) {
+        this.anchor = position;
+      }
+    }
+    if (Number.isFinite(duration) && duration > 1) {
+      this.duration.set(duration);
+    }
+    if (state === 'buffering') {
+      this.buffering.set(true);
+    } else if (state === 'playing' || state === 'time' || state === 'track') {
+      this.buffering.set(false);
+      this.playing.set(true);
+    } else if (state === 'paused' || state === 'ended' || state === 'error') {
+      this.playing.set(false);
+      this.buffering.set(false);
+    }
+    const audible = state === 'playing' || state === 'time' || state === 'buffering' || state === 'track';
+    this.report.sample(position, audible && this.intendedPlaying);
+    if (state !== 'error' && state !== 'ended' && queueIndex >= 0 && queueIndex !== this.cursorState().index) {
+      this.alignToNativeTrack(queueIndex);
+    }
+    if (state === 'error') {
+      this.applyAdvance('next');
+      return;
+    }
+    if (state === 'ended') {
+      this.onEnded();
+      return;
+    }
+    if (this.sleepMode() === 'track' && this.duration() > 1 && position >= this.duration() - 0.35) {
+      this.setSleep('off');
+      this.pause();
+    }
+  }
+
+  private alignToNativeTrack(queueIndex: number): void {
+    const tracks = this.queue();
+    if (queueIndex < 0 || queueIndex >= tracks.length || this.cursorState().index === queueIndex) {
+      return;
+    }
+    const track = tracks[queueIndex];
+    this.cursorState.update((cursor) => {
+      if (!cursor.shuffle) {
+        return { ...cursor, index: queueIndex };
+      }
+      const at = cursor.order.indexOf(queueIndex);
+      return { ...cursor, index: queueIndex, cursor: at >= 0 ? at : cursor.cursor };
+    });
+    this.report.open(track.id, true);
+    this.anchor = 0;
+    this.openingHeld = false;
+  }
+
+  private syncNative(restart: boolean, position: number): void {
+    const bridge = androidBridge();
+    if (!bridge || typeof bridge.command !== 'function') {
       return;
     }
     const order = this.playOrder();
-    const at = order.findIndex((item) => item.current);
-    if (at < 0) {
+    if (order.length === 0) {
+      this.nativeEngaged = false;
+      bridge.command(JSON.stringify({ cmd: 'shutdown' }));
       return;
     }
-    const following = order[at + 1] ?? (this.repeat() === 'all' && order.length > 1 ? order[0] : undefined);
-    const track = following?.track;
-    if (!track || track.stored === false || track.id === this.current()?.id || track.id === this.prefetchedId) {
+    const index = Math.max(0, order.findIndex((item) => item.current));
+    bridge.command(JSON.stringify({
+      cmd: 'sync',
+      items: order.map((item) => ({
+        id: item.track.id,
+        queueIndex: item.index,
+        url: this.absoluteStream(item.track.id),
+        title: trackTitle(item.track),
+        artist: item.track.artist?.trim() || 'Música',
+        album: trackAlbum(item.track) || trackSecondary(item.track) || '',
+        cover: this.absoluteCover(item.track.id),
+        mime: streamMime(item.track.extension),
+      })),
+      index,
+      position: Math.max(0, position || 0),
+      playing: this.intendedPlaying && !this.interruptHold,
+      restart,
+      repeat: this.sleepMode() === 'track' ? 'off' : this.repeat(),
+      volume: this.effectiveVolume(),
+    }));
+  }
+
+  private nativeCommand(body: Record<string, unknown>): void {
+    const bridge = androidBridge();
+    if (!bridge || typeof bridge.command !== 'function') {
       return;
     }
-    if (this.offline.isSaved(track.id)) {
-      this.prefetchedId = track.id;
+    bridge.command(JSON.stringify(body));
+  }
+
+  private nativeActive(): boolean {
+    const bridge = androidBridge();
+    return !!bridge && typeof bridge.command === 'function';
+  }
+
+  private singleDecoder(): boolean {
+    if (typeof navigator === 'undefined') {
+      return false;
+    }
+    return phoneUsesOneDecoder(navigator.userAgent || '');
+  }
+
+  /** Drop a preloaded next song without starting another decoder while this one is sounding. */
+  private dropBench(): void {
+    const bench = this.bench;
+    this.benchTrackId = null;
+    this.benchReady = false;
+    if (!bench || bench === this.audio || !this.elementSrc(bench)) {
       return;
     }
-    this.prefetchedId = track.id;
-    this.prefetchAbort?.abort();
-    const abort = typeof AbortController === 'undefined' ? null : new AbortController();
-    this.prefetchAbort = abort;
-    const url = this.resolver.resolvePlaybackUrl(track.id);
-    void fetch(url, {
-      headers: { Range: 'bytes=0-262143' },
-      signal: abort?.signal,
-    }).catch(() => undefined);
+    bench.pause();
+    bench.removeAttribute('src');
+  }
+
+  private absoluteStream(trackId: number): string {
+    const raw = this.resolver.resolvePlaybackUrl(trackId);
+    try {
+      return new URL(raw, typeof document === 'undefined' ? undefined : document.baseURI).toString();
+    } catch {
+      return raw;
+    }
+  }
+
+  private bufferedAhead(audio: HTMLAudioElement): number {
+    const ranges = audio.buffered;
+    if (!ranges || typeof ranges.length !== 'number') {
+      return 0;
+    }
+    const time = audio.currentTime || 0;
+    try {
+      for (let index = 0; index < ranges.length; index += 1) {
+        if (ranges.start(index) <= time && ranges.end(index) >= time) {
+          return ranges.end(index) - time;
+        }
+      }
+    } catch {
+      return 0;
+    }
+    return 0;
+  }
+
+  private elementSrc(audio: HTMLAudioElement): string {
+    const fromAttribute = typeof audio.getAttribute === 'function' ? audio.getAttribute('src') : null;
+    return audio.src || fromAttribute || '';
   }
 
   /** A missing cover must not wipe the title. Add it only after it actually loads. */
@@ -1185,13 +1900,18 @@ export class PlayerService {
       if (!session || typeof MediaMetadata === 'undefined') {
         return;
       }
-      this.sessionArtwork = [{ src, sizes: '512x512' }, ...this.iconArtwork()];
+      this.sessionArtwork = [128, 192, 256, 512].map((size) => ({
+        src: src.replace('size=512', `size=${size}`),
+        sizes: `${size}x${size}`,
+        type: 'image/jpeg',
+      }));
       session.metadata = new MediaMetadata({
         title,
-        artist: [secondary, artist].filter(Boolean).join(' · ') || 'Música',
+        artist: artist || 'Música',
         album,
         artwork: this.sessionArtwork,
       });
+      this.publishAndroid(true);
     };
     image.src = src;
   }
@@ -1209,14 +1929,67 @@ export class PlayerService {
   }
 
   private publishPlaybackState(): void {
-    const session = navigator.mediaSession;
-    if (!session) {
+    if (this.nativeActive()) {
       return;
     }
-    session.playbackState = this.playing() ? 'playing' : 'paused';
+    const session = navigator.mediaSession;
+    const audible = !!this.audio && !this.audio.paused;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    // A real pause shows the paused control. While the screen is off, keep the session
+    // marked playing so the phone does not drop the notification and freeze the page.
+    const keep = this.intendedPlaying && !this.interruptHold && (audible || hidden);
+    if (session) {
+      session.playbackState = keep ? 'playing' : 'paused';
+    }
+    this.publishAndroid(true);
   }
 
-  private publishPosition(): void {
+  private publishAndroid(force: boolean): void {
+    const bridge = androidBridge();
+    if (!bridge || this.nativeActive() || typeof bridge.update !== 'function') {
+      return;
+    }
+    const track = this.current();
+    if (!track) {
+      bridge.clear?.();
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - this.lastWidgetPush < 4000) {
+      return;
+    }
+    this.lastWidgetPush = now;
+    const audible = !!this.audio && !this.audio.paused;
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const playing = this.intendedPlaying && !this.interruptHold && (audible || hidden);
+    bridge.update(JSON.stringify({
+      title: trackTitle(track),
+      artist: track.artist?.trim() || 'Música',
+      album: trackAlbum(track) || trackSecondary(track) || '',
+      playing,
+      position: this.currentTime(),
+      duration: this.duration() || track.durationSeconds || 0,
+      cover: this.absoluteCover(track.id),
+    }));
+  }
+
+  private absoluteCover(trackId: number): string {
+    const raw = `${this.resolver.resolveCoverUrl(trackId)}?size=512`;
+    try {
+      return new URL(raw, typeof document === 'undefined' ? undefined : document.baseURI).toString();
+    } catch {
+      return raw;
+    }
+  }
+
+  private publishPosition(force = false): void {
+    const now = Date.now();
+    if (!force && now - this.lastPositionPublish < 1000) {
+      this.publishAndroid(false);
+      return;
+    }
+    this.lastPositionPublish = now;
+    this.publishAndroid(force);
     const session = navigator.mediaSession;
     if (!session?.setPositionState) {
       return;
@@ -1236,6 +2009,48 @@ export class PlayerService {
       // Ignore out-of-range updates while metadata is still loading.
     }
   }
+}
+
+/** A phone has one audio decoder. A second element takes it and the song that was playing stops. */
+export function phoneUsesOneDecoder(userAgent: string): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
+
+function streamMime(extension: string): string {
+  switch (extension.toLowerCase()) {
+    case 'm4a':
+    case 'aac':
+    case 'mp4':
+      return 'audio/mp4';
+    case 'flac':
+      return 'audio/flac';
+    case 'wav':
+      return 'audio/wav';
+    case 'ogg':
+    case 'opus':
+      return 'audio/ogg';
+    case 'webm':
+      return 'audio/webm';
+    default:
+      return 'audio/mpeg';
+  }
+}
+
+interface NativeBridge {
+  update?: (json: string) => void;
+  clear?: () => void;
+  command?: (json: string) => void;
+}
+
+function androidBridge(): NativeBridge | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const bridge = (window as Window & { MusicaAndroid?: NativeBridge }).MusicaAndroid;
+  if (!bridge || (typeof bridge.command !== 'function' && typeof bridge.update !== 'function')) {
+    return null;
+  }
+  return bridge;
 }
 
 function readSession(): string | null {

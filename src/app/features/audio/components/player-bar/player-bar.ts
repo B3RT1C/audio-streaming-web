@@ -1,13 +1,31 @@
-import { AfterViewInit, Component, computed, DestroyRef, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { trackAlbum, trackSecondary, trackShownAlbum, trackSubtitle, trackTitle } from '../../models/track';
+import { Track, trackAlbum, trackSecondary, trackShownAlbum, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
 import { LikesService } from '../../services/likes.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
+import { RESTART_AFTER_SECONDS } from '../../utils/playback-queue';
 import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/queue-source';
-import { songDragChoice } from '../../utils/song-drag';
+import { songDragChoice, songDragOffset, songDragThreshold, songDragTransform } from '../../utils/song-drag';
+
+interface StageSlide {
+  /** Queue index. Stays with the song when the cursor moves, so the cover does not swap elements. */
+  key: number;
+  id: number;
+  place: -1 | 0 | 1;
+  initials: string;
+  background: string;
+  cover: string | null;
+}
+
+interface StageBox {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
 
 @Component({
   selector: 'app-player-bar',
@@ -20,11 +38,15 @@ import { songDragChoice } from '../../utils/song-drag';
 })
 export class PlayerBar implements AfterViewInit {
   readonly player = inject(PlayerService);
-  readonly queueHidden = signal(readQueueHidden());
+  readonly queueHidden = signal(true);
   readonly likes = inject(LikesService);
   readonly liked = computed(() => this.likes.isLiked(this.player.current()?.id));
   readonly likeError = signal('');
   readonly expanded = this.player.fullView;
+  /** Compact card over this page. The Android app also uses it to fill the system picture-in-picture window. */
+  readonly floatOpen = signal(false);
+  readonly pipFill = signal(false);
+  private readonly pipDoc = signal<Document | null>(null);
   /** «Reproduciendo desde …» tapped: the page opens that view (and closes the full player). */
   readonly openSource = output<QueueSource>();
   /** Artist name tapped: the page lists that artist's songs. */
@@ -49,30 +71,31 @@ export class PlayerBar implements AfterViewInit {
 
   readonly coverUrl = computed(() => {
     const track = this.player.current();
-    if (!track || this.missingCovers().has(track.id)) {
-      return null;
-    }
-    return `${this.resolver.resolveCoverUrl(track.id)}?size=512`;
+    return track ? this.coverSrc(track.id, 512) : null;
   });
 
   /** Small JPEG for the mini player; the full view uses the original picture. */
   readonly thumbUrl = computed(() => {
     const track = this.player.current();
-    if (!track || this.missingCovers().has(track.id)) {
-      return null;
-    }
-    return `${this.resolver.resolveCoverUrl(track.id)}?size=128`;
+    return track ? this.coverSrc(track.id, 128) : null;
   });
 
-  coverFailed(): void {
-    const track = this.player.current();
-    if (!track) {
+  coverFailed(id = this.player.current()?.id): void {
+    if (id == null) {
       return;
     }
-    this.missingCovers.update((ids) => new Set(ids).add(track.id));
+    this.missingCovers.update((ids) => new Set(ids).add(id));
+  }
+
+  private coverSrc(id: number, size: number): string | null {
+    if (this.missingCovers().has(id)) {
+      return null;
+    }
+    return `${this.resolver.resolveCoverUrl(id)}?size=${size}`;
   }
 
   @ViewChild('audio') audioRef!: ElementRef<HTMLAudioElement>;
+  @ViewChild('bench') benchRef?: ElementRef<HTMLAudioElement>;
 
   protected readonly titleOf = trackTitle;
   protected readonly secondaryOf = trackSecondary;
@@ -119,8 +142,37 @@ export class PlayerBar implements AfterViewInit {
   });
 
   ngAfterViewInit(): void {
-    this.player.bind(this.audioRef.nativeElement);
+    this.player.bind(this.audioRef.nativeElement, this.benchRef?.nativeElement ?? null);
+    const host = window as Window & { __musicaPip?: (active: boolean) => void };
+    host.__musicaPip = (active) => {
+      this.pipFill.set(active);
+      this.floatOpen.set(active);
+    };
   }
+
+  private readonly syncPip = effect(() => {
+    const title = this.player.current() ? this.titleOf(this.player.current()!) : 'Nada en reproducción';
+    const time = `${this.clock(this.player.currentTime())} / ${this.clock(this.player.duration())}`;
+    const mode = this.player.buffering() ? 'wait' : this.player.playing() ? 'pause' : 'play';
+    const doc = this.pipDoc();
+    if (!doc) {
+      return;
+    }
+    const titleNode = doc.getElementById('pip-title');
+    const timeNode = doc.getElementById('pip-time');
+    const play = doc.getElementById('pip-play');
+    if (titleNode) {
+      titleNode.textContent = title;
+    }
+    if (timeNode) {
+      timeNode.textContent = time;
+    }
+    if (play && play.dataset['mode'] !== mode) {
+      play.dataset['mode'] = mode;
+      play.innerHTML = mode === 'wait' ? PIP_SPIN : mode === 'pause' ? PIP_PAUSE : PIP_PLAY;
+      play.setAttribute('aria-label', mode === 'wait' ? 'Cargando' : mode === 'pause' ? 'Pausar' : 'Reproducir');
+    }
+  });
 
   onSeek(event: Event): void {
     this.player.seek(Number((event.target as HTMLInputElement).value));
@@ -163,17 +215,13 @@ export class PlayerBar implements AfterViewInit {
 
   close(): void {
     this.volumeOpen.set(false);
+    this.queueHidden.set(true);
     this.expanded.set(false);
   }
 
-  toggleQueue(): void {
-    const hidden = !this.queueHidden();
-    this.queueHidden.set(hidden);
-    try {
-      localStorage.setItem(QUEUE_HIDDEN_KEY, hidden ? '1' : '0');
-    } catch {
-      // The preference stays for this visit when storage is blocked.
-    }
+  toggleQueue(event: Event): void {
+    event.stopPropagation();
+    this.queueHidden.update((hidden) => !hidden);
   }
 
   /** First press reveals the slider. While it is open, the same button mutes. */
@@ -188,14 +236,13 @@ export class PlayerBar implements AfterViewInit {
 
   @HostListener('document:pointerdown', ['$event'])
   onDocumentPointer(event: PointerEvent): void {
-    if (!this.volumeOpen()) {
-      return;
-    }
     const target = event.target as HTMLElement | null;
-    if (target?.closest('.full-volume, .full-volume-bar')) {
-      return;
+    if (this.volumeOpen() && !target?.closest('.full-volume, .full-volume-bar')) {
+      this.volumeOpen.set(false);
     }
-    this.volumeOpen.set(false);
+    if (!this.queueHidden() && !target?.closest('.queue-menu')) {
+      this.queueHidden.set(true);
+    }
   }
 
   goToSource(source: QueueSource): void {
@@ -225,9 +272,7 @@ export class PlayerBar implements AfterViewInit {
   private readonly stopSleepClock = inject(DestroyRef).onDestroy(() => {
     clearInterval(this.sleepClock);
     this.detachSongDrag();
-    if (this.dragTimer != null) {
-      clearTimeout(this.dragTimer);
-    }
+    this.cancelSettle();
   });
   readonly sleepText = computed(() => this.player.sleepLabel(this.sleepTick()));
   readonly sleepBadge = computed(() => {
@@ -328,7 +373,7 @@ export class PlayerBar implements AfterViewInit {
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest?.('.queue-scroll, input[type="range"], .song-drag')) {
+    if (target?.closest?.('.queue-scroll, input[type="range"], .stage')) {
       this.swipeY = null;
       return;
     }
@@ -345,10 +390,58 @@ export class PlayerBar implements AfterViewInit {
 
   readonly dragX = signal(0);
   readonly songDragging = signal(false);
+  readonly stageBox = signal<StageBox>({ top: 0, left: 0, width: 0, height: 0 });
+  readonly stageSlides = computed((): StageSlide[] => {
+    const current = this.player.current();
+    if (!current) {
+      return [];
+    }
+    const order = this.player.playOrder();
+    const at = order.findIndex((item) => item.current);
+    const repeatAll = this.player.repeat() === 'all';
+    const restartInstead = this.player.currentTime() > RESTART_AFTER_SECONDS;
+    const neighbor = (direction: -1 | 1): { track: Track; key: number } | null => {
+      if (at < 0 || (direction < 0 && restartInstead)) {
+        return null;
+      }
+      const target = at + direction;
+      const item =
+        target >= 0 && target < order.length
+          ? order[target]
+          : repeatAll && order.length > 0
+            ? order[direction > 0 ? 0 : order.length - 1]
+            : null;
+      return item?.track && item.track.id !== current.id ? { track: item.track, key: item.index } : null;
+    };
+    const face = (track: Track, place: -1 | 0 | 1, key: number): StageSlide => {
+      const painted = coverArt(trackAlbum(track) || track.artist?.trim() || trackTitle(track));
+      return {
+        key,
+        id: track.id,
+        place,
+        initials: painted.initials,
+        background: painted.background,
+        cover: this.coverSrc(track.id, 512),
+      };
+    };
+    const slides: StageSlide[] = [];
+    const previous = neighbor(-1);
+    if (previous) {
+      slides.push(face(previous.track, -1, previous.key));
+    }
+    slides.push(face(current, 0, order[at]?.index ?? current.id));
+    const next = neighbor(1);
+    if (next) {
+      slides.push(face(next.track, 1, next.key));
+    }
+    return slides;
+  });
   private songDrag: { id: number; x: number; y: number; axis: 'undecided' | 'x' | 'y' } | null = null;
   private songDragHorizontal = false;
   private dragSurface: HTMLElement | null = null;
-  private dragTimer: ReturnType<typeof setTimeout> | null = null;
+  private settling = false;
+  private settleGeneration = 0;
+  private settleAnimations: Animation[] = [];
   private readonly onWindowDragMove = (event: PointerEvent) => this.onSongDragMove(event);
   private readonly onWindowDragUp = (event: PointerEvent) => {
     this.onSongDragEnd(event);
@@ -360,7 +453,7 @@ export class PlayerBar implements AfterViewInit {
   };
 
   onSongDragStart(event: PointerEvent): void {
-    if (event.button !== 0 || !this.player.current() || this.dragTimer != null) {
+    if (event.button !== 0 || !this.player.current() || this.settling) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -369,7 +462,11 @@ export class PlayerBar implements AfterViewInit {
     }
     event.preventDefault();
     this.detachSongDrag();
-    this.dragSurface = event.currentTarget as HTMLElement | null;
+    const surface = event.currentTarget as HTMLElement | null;
+    this.dragSurface = surface;
+    if (surface) {
+      this.measureStage(surface);
+    }
     this.songDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'undecided' };
     window.addEventListener('pointermove', this.onWindowDragMove);
     window.addEventListener('pointerup', this.onWindowDragUp);
@@ -394,6 +491,9 @@ export class PlayerBar implements AfterViewInit {
         return;
       }
       this.songDragHorizontal = true;
+      if (this.dragSurface) {
+        this.measureStage(this.dragSurface);
+      }
       this.songDragging.set(true);
       const surface = this.dragSurface;
       if (surface && typeof surface.setPointerCapture === 'function') {
@@ -407,7 +507,29 @@ export class PlayerBar implements AfterViewInit {
     if (drag.axis !== 'x') {
       return;
     }
-    this.dragX.set(dx);
+    this.dragX.set(this.resistEdge(dx));
+  }
+
+  /** The next song sits one cover to the right, the previous one cover to the left. */
+  slideTransform(place: -1 | 0 | 1): string {
+    return songDragTransform(this.dragX(), place);
+  }
+
+  private measureStage(surface: HTMLElement): void {
+    const rect = surface.getBoundingClientRect();
+    this.stageBox.set({ top: rect.top, left: rect.left, width: rect.width, height: rect.height });
+  }
+
+  /** A missing neighbor only nudges, so the square does not fly off into empty space. */
+  private resistEdge(dx: number): number {
+    const slides = this.stageSlides();
+    if (dx > 0 && !slides.some((slide) => slide.place === -1)) {
+      return Math.min(dx * 0.22, 72);
+    }
+    if (dx < 0 && !slides.some((slide) => slide.place === 1)) {
+      return Math.max(dx * 0.22, -72);
+    }
+    return dx;
   }
 
   private detachSongDrag(): void {
@@ -425,29 +547,116 @@ export class PlayerBar implements AfterViewInit {
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     const horizontal = drag.axis === 'x';
+    const stage = this.dragSurface;
     this.songDrag = null;
-    this.songDragging.set(false);
     if (!horizontal) {
+      this.songDragging.set(false);
       this.dragX.set(0);
       return;
     }
-    const choice = songDragChoice(dx, dy);
-    if (choice == null) {
-      this.dragX.set(0);
-      return;
-    }
-    this.dragX.set(choice === 'next' ? -360 : 360);
-    this.dragTimer = setTimeout(() => {
-      this.dragTimer = null;
-      this.songDragging.set(true);
-      this.dragX.set(0);
-      if (choice === 'next') {
-        this.player.next();
-      } else {
+    const width = this.stageBox().width;
+    const choice = songDragChoice(dx, dy, songDragThreshold(width));
+    const place: -1 | 0 | 1 = choice === 'next' ? 1 : choice === 'previous' ? -1 : 0;
+    const canSlide = place !== 0 && this.stageSlides().some((slide) => slide.place === place);
+    if (!canSlide || choice == null) {
+      if (choice === 'previous' && this.player.currentTime() > RESTART_AFTER_SECONDS) {
         this.player.previous();
       }
-      queueMicrotask(() => this.songDragging.set(false));
-    }, 160);
+      this.settleDrag(stage, 0);
+      return;
+    }
+    const span = Math.abs(songDragOffset(0, 1, width));
+    if (Math.abs(this.dragX()) >= span - 8) {
+      this.finishSongDrag(choice);
+      return;
+    }
+    this.settleDrag(stage, choice === 'next' ? -span : span, () => this.finishSongDrag(choice));
+  }
+
+  /**
+   * Glide from the finger to `target`. The CSS transition cannot do it: dropping `.dragging`
+   * and changing the transform in one frame skips the interpolation and the cover teleports.
+   * The Web Animation keeps the painted position, then the song change reuses the same element.
+   */
+  private settleDrag(stage: HTMLElement | null, target: number, done?: () => void): void {
+    this.cancelSettle();
+    const generation = this.settleGeneration;
+    const slides = this.stageSlides();
+    const arts = stage ? [...stage.querySelectorAll<HTMLElement>(':scope > .stage-art')] : [];
+    const animations: Animation[] = [];
+    if (arts.length === slides.length && typeof arts[0]?.animate === 'function') {
+      slides.forEach((slide, index) => {
+        const art = arts[index];
+        const from = getComputedStyle(art).transform;
+        const to = songDragTransform(target, slide.place);
+        animations.push(
+          art.animate([{ transform: from === 'none' ? 'translate3d(0px, 0px, 0px)' : from }, { transform: to }], {
+            duration: 280,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'forwards',
+          }),
+        );
+      });
+    }
+    this.settleAnimations = animations;
+    this.settling = true;
+    const commit = () => {
+      if (generation !== this.settleGeneration) {
+        return;
+      }
+      if (done) {
+        done();
+      } else {
+        this.dragX.set(target);
+      }
+      requestAnimationFrame(() => {
+        if (generation !== this.settleGeneration) {
+          return;
+        }
+        for (const animation of animations) {
+          animation.cancel();
+        }
+        if (this.settleAnimations === animations) {
+          this.settleAnimations = [];
+        }
+        this.settling = false;
+        if (this.songDrag == null) {
+          this.songDragging.set(false);
+        }
+      });
+    };
+    if (animations.length === 0) {
+      commit();
+      return;
+    }
+    void Promise.all(animations.map((animation) => animation.finished.then(() => undefined, () => undefined))).then(commit);
+  }
+
+  private cancelSettle(): void {
+    this.settleGeneration += 1;
+    for (const animation of this.settleAnimations) {
+      animation.cancel();
+    }
+    this.settleAnimations = [];
+    this.settling = false;
+  }
+
+  private finishSongDrag(choice: 'next' | 'previous'): void {
+    // Freeze the CSS transition so the song swap lands on the cover already in the slot.
+    this.songDragging.set(true);
+    this.dragX.set(0);
+    if (choice === 'next') {
+      this.player.next();
+    } else {
+      this.player.previous();
+    }
+    if (!this.settling) {
+      requestAnimationFrame(() => {
+        if (this.songDrag == null && !this.settling) {
+          this.songDragging.set(false);
+        }
+      });
+    }
   }
 
   onSongDragCancel(event: PointerEvent): void {
@@ -456,6 +665,7 @@ export class PlayerBar implements AfterViewInit {
     }
     this.songDrag = null;
     this.songDragging.set(false);
+    this.cancelSettle();
     this.dragX.set(0);
   }
 
@@ -473,21 +683,131 @@ export class PlayerBar implements AfterViewInit {
     this.player.setVolume(Number((event.target as HTMLInputElement).value));
   }
 
+  playLabel(): string {
+    if (this.player.buffering()) {
+      return 'Cargando';
+    }
+    return this.player.playing() ? 'Pausar' : 'Reproducir';
+  }
+
+  pipWindowOpen(): boolean {
+    const doc = this.pipDoc();
+    return doc != null && !doc.defaultView?.closed;
+  }
+
+  togglePip(): void {
+    if (this.pipWindowOpen()) {
+      this.pipDoc()?.defaultView?.close();
+      this.pipDoc.set(null);
+      return;
+    }
+    if (this.floatOpen()) {
+      this.closePip();
+      return;
+    }
+    const android = androidPlayback();
+    if (android && android.enterPip()) {
+      return;
+    }
+    const pip = documentPictureInPicture();
+    if (!pip) {
+      this.pipFill.set(false);
+      this.expanded.set(false);
+      this.floatOpen.set(true);
+      return;
+    }
+    void pip.requestWindow({ width: 340, height: 168 }).then((win) => {
+      this.expanded.set(false);
+      this.mountPip(win);
+    }).catch(() => {
+      this.pipFill.set(false);
+      this.expanded.set(false);
+      this.floatOpen.set(true);
+    });
+  }
+
+  closePip(): void {
+    this.floatOpen.set(false);
+    this.pipFill.set(false);
+  }
+
+  private mountPip(win: Window): void {
+    const doc = win.document;
+    doc.documentElement.lang = 'es';
+    doc.title = 'Música';
+    doc.body.innerHTML = PIP_DOCUMENT;
+    doc.querySelector('[data-act="previous"]')?.addEventListener('click', () => this.player.previous());
+    doc.querySelector('[data-act="toggle"]')?.addEventListener('click', () => this.player.toggle());
+    doc.querySelector('[data-act="next"]')?.addEventListener('click', () => this.player.next());
+    win.addEventListener('pagehide', () => {
+      if (this.pipDoc() === doc) {
+        this.pipDoc.set(null);
+      }
+    });
+    this.pipDoc.set(doc);
+  }
+
   togglePlay(event: Event): void {
     event.stopPropagation();
     this.player.toggle();
   }
-}
 
-const QUEUE_HIDDEN_KEY = 'audio-queue-hidden';
-
-function readQueueHidden(): boolean {
-  try {
-    return localStorage.getItem(QUEUE_HIDDEN_KEY) === '1';
-  } catch {
-    return false;
+  skip(event: Event, direction: -1 | 1): void {
+    event.stopPropagation();
+    if (direction < 0) {
+      this.player.previous();
+      return;
+    }
+    this.player.next();
   }
 }
+
+interface AndroidPlayback {
+  enterPip: () => boolean;
+}
+
+interface PictureInPictureApi {
+  requestWindow(options?: { width?: number; height?: number }): Promise<Window>;
+}
+
+function androidPlayback(): AndroidPlayback | null {
+  const bridge = (window as Window & { MusicaAndroid?: { enterPip?: () => boolean } }).MusicaAndroid;
+  if (!bridge || typeof bridge.enterPip !== 'function') {
+    return null;
+  }
+  return bridge as AndroidPlayback;
+}
+
+function documentPictureInPicture(): PictureInPictureApi | null {
+  const pip = (window as Window & { documentPictureInPicture?: PictureInPictureApi }).documentPictureInPicture;
+  return pip && typeof pip.requestWindow === 'function' ? pip : null;
+}
+
+const PIP_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6l11-6.8z"/></svg>';
+const PIP_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.2v14H7zM13.8 5H17v14h-3.2z"/></svg>';
+const PIP_SPIN = '<svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>';
+
+const PIP_DOCUMENT = `<style>
+  html, body { margin: 0; height: 100%; background: #121214; color: #fff; font: 15px/1.3 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; justify-content: center; gap: 0.35rem; padding: 0.7rem 0.9rem; box-sizing: border-box; }
+  #pip-title { margin: 0; font-weight: 680; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pip-time { margin: 0; color: #b9b9c1; font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; justify-content: center; gap: 0.4rem; }
+  button { width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: #fff; display: grid; place-items: center; }
+  #pip-play { background: #fff; color: #111; }
+  svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #pip-play svg { fill: currentColor; stroke: none; }
+  #pip-play svg.spin { fill: none; stroke: currentColor; }
+  .spin { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 28 40; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+<p id="pip-title">Música</p>
+<p id="pip-time">0:00 / 0:00</p>
+<div class="row">
+  <button type="button" data-act="previous" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M6 6v12"/><path d="m17 6-8 6 8 6z"/></svg></button>
+  <button type="button" id="pip-play" data-act="toggle" aria-label="Reproducir">${PIP_PLAY}</button>
+  <button type="button" data-act="next" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M18 6v12"/><path d="m7 6 8 6-8 6z"/></svg></button>
+</div>`;
 
 function isTyping(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;

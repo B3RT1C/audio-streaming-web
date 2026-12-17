@@ -928,6 +928,94 @@
   }
 }
 
+.sort-menu {
+  position: relative;
+  z-index: 30;
+
+  .menu-backdrop {
+    background: transparent;
+  }
+}
+
+.sort-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  max-width: min(16rem, 70vw);
+  padding: 0 0.7rem 0 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: #1c1c20;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &[aria-expanded='true'] {
+    border-color: rgba(255, 255, 255, 0.32);
+  }
+}
+
+.sort-drop {
+  position: absolute;
+  z-index: 47;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  padding: 0.35rem;
+  border-radius: 14px;
+  background: #1c1c20;
+  box-shadow: var(--shadow);
+
+  button {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    padding: 0 0.8rem;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+
+    &.on {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    &.on:hover {
+      background: var(--accent-soft);
+    }
+  }
+}
+
 .search-box {
   display: flex;
   align-items: center;
@@ -1395,6 +1483,49 @@
   .hint {
     margin: 0.3rem 0 0.8rem;
     line-height: 1.45;
+  }
+}
+
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    flex: 1;
+    min-width: 0;
+  }
+
+  input[type='radio'] {
+    flex: none;
+    margin-top: 0.28rem;
+    accent-color: var(--accent, #1ed760);
+  }
+
+  .setting-sub {
+    word-break: break-all;
+  }
+
+  .text-action {
+    flex: none;
+    margin: 0;
+  }
+}
+
+.server-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-top: 1rem;
+
+  .field-input {
+    width: 100%;
+    margin: 0;
   }
 }
 

@@ -144,6 +144,8 @@ describe('AudioPlayer', () => {
     const source = fixture.nativeElement.querySelector('.full-source') as HTMLButtonElement;
     expect(source.textContent).toContain('Reproduciendo desde playlist');
     expect(source.textContent).toContain('Viaje');
+    (fixture.nativeElement.querySelector('.queue-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.queue-source')?.textContent).toContain('Siguiente desde: Viaje');
     player.activePlaylist.set(null);
     source.click();

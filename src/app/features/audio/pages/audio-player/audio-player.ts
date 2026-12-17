@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, untracked, ViewChild } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, OnInit, signal, untracked, viewChild, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap } from 'rxjs/operators';
 import { AudioList } from '../../components/audio-list/audio-list';
@@ -94,12 +94,25 @@ import {
   sameNameTagFilters,
   uniqueTags,
   viewFromSearch,
+  viewToSearch,
+  ViewState,
   writeViewSearch,
 } from '../../utils/library-filters';
+import { desiredLayers, planViewHistory, readViewHistory, screenKey, ViewHistoryMark } from '../../utils/view-history';
 import { AssignedTag, namesToAssigned, TagWrite } from '../../utils/tag-assignment';
 import { randomSeed } from '../../utils/playback-queue';
 import { SEARCH_DEBOUNCE_MS } from '../../utils/search-query';
 import { UPLOAD_ACCEPT, validateUploadFile } from '../../utils/upload-rules';
+import {
+  addServer,
+  inDesktopApp,
+  loadServerBook,
+  removeServer,
+  saveServerBook,
+  selectServer,
+  ServerBook,
+  usePageServer,
+} from '../../../../core/api-origin';
 
 type Section = 'home' | 'search' | 'playlists' | 'artists' | 'tags' | 'stats' | 'more';
 
@@ -134,10 +147,12 @@ export class AudioPlayer implements OnInit {
   private readonly missingPlaylistCovers = signal<ReadonlySet<number>>(new Set());
 
   @ViewChild('fileInput') fileInput!: ElementRef<HTMLInputElement>;
+  private readonly playerBar = viewChild(PlayerBar);
 
   readonly accept = UPLOAD_ACCEPT;
   readonly section = signal<Section>('home');
   readonly playlistMenu = signal(false);
+  readonly playlistSortOpen = signal(false);
   /** Drag handles on the open playlist. Turned on from the list menu. */
   readonly reordering = signal(false);
   readonly cover = coverArt;
@@ -245,6 +260,67 @@ export class AudioPlayer implements OnInit {
 
   inputValue(event: Event): string {
     return (event.target as HTMLInputElement).value;
+  }
+
+  readonly serverBook = signal<ServerBook>(loadServerBook(inDesktopApp()));
+  readonly serverName = signal('');
+  readonly serverAddress = signal('');
+  readonly serverNote = signal('');
+
+  appShell(): boolean {
+    return inDesktopApp();
+  }
+
+  chooseServer(id: string): void {
+    const current = this.serverBook();
+    if (current.persisted && current.selectedId === id) {
+      return;
+    }
+    const next = selectServer(current, id);
+    if (!next) {
+      return;
+    }
+    this.keepServers(next);
+  }
+
+  chooseThisPage(): void {
+    const current = this.serverBook();
+    if (current.persisted && current.selectedId == null) {
+      return;
+    }
+    this.keepServers(usePageServer(current));
+  }
+
+  deleteServer(id: string): void {
+    const next = removeServer(this.serverBook(), id, this.appShell());
+    if (!next) {
+      this.serverNote.set('Deja al menos un servidor.');
+      return;
+    }
+    this.keepServers(next);
+  }
+
+  saveServer(event: Event): void {
+    event.preventDefault();
+    const result = addServer(this.serverBook(), this.serverName(), this.serverAddress());
+    if (result.error) {
+      this.serverNote.set(result.error);
+      return;
+    }
+    this.serverName.set('');
+    this.serverAddress.set('');
+    this.keepServers(result.book);
+  }
+
+  private keepServers(next: ServerBook): void {
+    const before = this.serverBook().servers.find((server) => server.id === this.serverBook().selectedId)?.url ?? null;
+    const after = next.servers.find((server) => server.id === next.selectedId)?.url ?? null;
+    saveServerBook(next);
+    this.serverBook.set({ ...next, persisted: true });
+    this.serverNote.set('');
+    if (before !== after && typeof location !== 'undefined') {
+      location.reload();
+    }
   }
 
   private readonly shelfScroll = signal(0);
@@ -436,8 +512,7 @@ export class AudioPlayer implements OnInit {
     rememberSort(LIBRARY_SORT_STORAGE_KEY, value);
   }
 
-  onPlaylistSort(event: Event): void {
-    const value = (event.target as HTMLSelectElement).value;
+  onPlaylistSort(value: string): void {
     if (!isPlaylistSort(value)) {
       return;
     }
@@ -446,6 +521,12 @@ export class AudioPlayer implements OnInit {
       this.reordering.set(false);
     }
     rememberSort(PLAYLIST_SORT_STORAGE_KEY, value);
+    this.playlistSortOpen.set(false);
+  }
+
+  playlistSortLabel(): string {
+    const value = this.reordering() ? 'manual' : this.playlistSort();
+    return this.playlistSortOptions.find((option) => option.value === value)?.label ?? 'Orden de la lista';
   }
 
   /** «Buscar» has its own text box; the library keeps its filters. */
@@ -728,7 +809,52 @@ export class AudioPlayer implements OnInit {
     return count === 1 ? '1 canción' : `${count} canciones`;
   });
 
+  /** Open dialog, if any. The phone back button closes it before leaving the screen. */
+  readonly historyDialog = computed(() => {
+    if (this.uploadDrafts()) {
+      return 'upload';
+    }
+    if (this.editing()) {
+      return 'edit';
+    }
+    if (this.editingTags()) {
+      return 'tags';
+    }
+    if (this.noting()) {
+      return 'note';
+    }
+    if (this.addingTrack()) {
+      return 'add';
+    }
+    if (this.playlistMenu()) {
+      return 'menu';
+    }
+    return null;
+  });
+
+  /** Playlist id from the URL until `openPlaylist` finishes, so back does not drop it. */
+  private heldPlaylistId: number | null = null;
+  private readonly historyLive = signal(false);
+  private screenStack: string[] = [];
+  private pendingNav: { mark: ViewHistoryMark; url: string } | null = null;
+  private navigating = false;
+  /** A history.go is in flight. Another commit must not stack a second back on top. */
+  private awaitingPop = false;
+
   constructor() {
+    // Screen changes and overlays (player, queue, dialogs) push history so the phone back button stays in the app.
+    effect(() => {
+      const live = this.historyLive();
+      this.player.fullView();
+      this.historyDialog();
+      this.playerBar()?.queueHidden();
+      this.section();
+      this.activePlaylist()?.id;
+      if (!live) {
+        return;
+      }
+      untracked(() => this.commitHistory());
+    });
     // Remember what was played on this device for the «Inicio» shelves.
     effect(() => {
       const id = this.player.current()?.id;
@@ -810,6 +936,7 @@ export class AudioPlayer implements OnInit {
   ngOnInit(): void {
     this.updates.start(this.destroyRef);
     const restored = viewFromSearch(location.search);
+    this.heldPlaylistId = restored.playlistId;
     this.query.set(restored.library.q);
     this.titleFilter.set(restored.library.title);
     this.artistFilter.set(restored.library.artist);
@@ -858,6 +985,43 @@ export class AudioPlayer implements OnInit {
     }
     if (restored.playlistId != null) {
       this.openPlaylist(restored.playlistId);
+    }
+    this.historyLive.set(true);
+  }
+
+  /** Phone / browser back. Closes the top layer, or returns to the previous screen. */
+  @HostListener('window:popstate')
+  onWindowPopState(): void {
+    this.awaitingPop = false;
+    if (this.pendingNav) {
+      const pending = this.pendingNav;
+      this.pendingNav = null;
+      history.pushState(pending.mark, '', pending.url);
+      if (this.screenStack[this.screenStack.length - 1] !== pending.mark.screen) {
+        this.screenStack.push(pending.mark.screen);
+      }
+      return;
+    }
+    const mark = readViewHistory(history.state);
+    if (!mark) {
+      return;
+    }
+    this.navigating = true;
+    try {
+      const idx = this.screenStack.lastIndexOf(mark.screen);
+      if (idx >= 0) {
+        this.screenStack.splice(idx + 1);
+      } else {
+        this.screenStack = [mark.screen];
+      }
+      this.applyHistoryView(viewFromSearch(location.search));
+      this.player.fullView.set(mark.layers.includes('player'));
+      this.playerBar()?.queueHidden.set(!mark.layers.includes('queue'));
+      if (!mark.layers.some((layer) => layer.startsWith('dialog:'))) {
+        this.dismissDialogs();
+      }
+    } finally {
+      this.navigating = false;
     }
   }
 
@@ -997,9 +1161,11 @@ export class AudioPlayer implements OnInit {
   }
 
   showSection(section: Section): void {
+    const backToPlaylistList = section === 'playlists' && this.activePlaylist() != null;
+    this.heldPlaylistId = null;
+    this.dismissDialogs();
     this.section.set(section);
-    this.playlistMenu.set(false);
-    if (section !== 'playlists') {
+    if (section !== 'playlists' || backToPlaylistList) {
       this.activePlaylist.set(null);
       this.renaming.set(false);
     }
@@ -2232,13 +2398,145 @@ export class AudioPlayer implements OnInit {
   }
 
   private writeUrl(): void {
-    writeViewSearch({
+    if (!this.historyLive()) {
+      writeViewSearch(this.viewSnapshot());
+      return;
+    }
+    this.commitHistory();
+  }
+
+  private viewSnapshot(): ViewState {
+    return {
       view: this.section(),
-      playlistId: this.activePlaylist()?.id ?? null,
+      playlistId: this.currentPlaylistId(),
       library: this.libraryFilters(),
       playlists: this.playlistFilters(),
       artists: this.artistFilters(),
-    });
+    };
+  }
+
+  private currentPlaylistId(): number | null {
+    if (this.section() !== 'playlists') {
+      return null;
+    }
+    return this.activePlaylist()?.id ?? this.heldPlaylistId;
+  }
+
+  /** Pushes, replaces or pops history so the phone back button matches the screen on screen. */
+  private commitHistory(): void {
+    if (!this.historyLive() || this.navigating || this.pendingNav || this.awaitingPop) {
+      return;
+    }
+    const snapshot = this.viewSnapshot();
+    const urlPath = location.pathname;
+    const search = viewToSearch(snapshot);
+    const url = `${urlPath}${search ? `?${search}` : ''}`;
+    const screen = screenKey(snapshot.view, snapshot.playlistId);
+    let current = readViewHistory(history.state);
+    if (this.screenStack.length === 0) {
+      // This visit has not recorded a screen yet. Replace the current entry so a leftover
+      // mark (refresh, or another page in the same tab) cannot pop history on startup.
+      const seed: ViewHistoryMark = { audio: true, screen, layers: [] };
+      history.replaceState(seed, '', url);
+      this.screenStack = [screen];
+      current = seed;
+    }
+    const layers = desiredLayers(
+      {
+        player: this.player.fullView(),
+        queue: this.player.fullView() && this.playerBar()?.queueHidden() === false,
+        dialog: this.historyDialog(),
+      },
+      current?.layers ?? [],
+    );
+    const plan = planViewHistory(
+      current,
+      { screen, layers },
+      `${urlPath}${location.search}` !== url,
+      this.screenStack,
+    );
+    if (plan.kind === 'none') {
+      return;
+    }
+    if (plan.kind === 'seed') {
+      history.replaceState(plan.mark, '', url);
+      this.screenStack = [plan.mark.screen];
+      return;
+    }
+    if (plan.kind === 'replace') {
+      history.replaceState(plan.mark, '', url);
+      return;
+    }
+    if (plan.kind === 'push') {
+      history.pushState(plan.mark, '', url);
+      if (this.screenStack[this.screenStack.length - 1] !== plan.mark.screen) {
+        this.screenStack.push(plan.mark.screen);
+      }
+      return;
+    }
+    this.pendingNav = plan.then ? { mark: plan.then, url } : null;
+    this.awaitingPop = true;
+    this.navigating = true;
+    history.go(-plan.steps);
+    this.navigating = false;
+  }
+
+  private applyHistoryView(state: ViewState): void {
+    const previousLibrary = this.libraryFilters();
+    const previousPlaylists = this.playlistFilters();
+    const previousArtists = this.artistFilters();
+    this.query.set(state.library.q);
+    this.titleFilter.set(state.library.title);
+    this.artistFilter.set(state.library.artist);
+    this.songTags.set(state.library.tags);
+    this.artistTags.set(state.library.artistTags);
+    this.playlistTags.set(state.library.playlistTags);
+    this.facetTokens.set(state.library.tokens ?? []);
+    this.playlistQuery.set(state.playlists.q);
+    this.playlistTagFilters.set(state.playlists.tags);
+    this.artistQuery.set(state.artists.q);
+    this.artistTagFilters.set(state.artists.tags);
+    this.heldPlaylistId = state.playlistId;
+    this.section.set(state.view);
+    if (state.playlistId == null) {
+      this.activePlaylist.set(null);
+      this.renaming.set(false);
+    } else if (this.activePlaylist()?.id !== state.playlistId) {
+      this.openPlaylist(state.playlistId);
+    }
+    if (!sameLibraryFilters(previousLibrary, this.libraryFilters())) {
+      if (libraryFiltersActive(this.libraryFilters()) || libraryFiltersActive(previousLibrary)) {
+        this.loadLibraryNow();
+      }
+    }
+    if (!sameNameTagFilters(previousPlaylists, this.playlistFilters()) && nameTagFiltersActive(this.playlistFilters())) {
+      this.loadPlaylistResults();
+    }
+    if (state.view === 'artists' && (this.artists().length === 0 || !sameNameTagFilters(previousArtists, this.artistFilters()))) {
+      this.loadArtists();
+    }
+    if (state.view === 'tags' && this.tags().length === 0) {
+      this.loadTags();
+    }
+    if (state.view === 'search') {
+      if (this.tags().length === 0) {
+        this.loadTags();
+      }
+      this.loadListenStats();
+    }
+    if (state.view === 'more') {
+      this.loadDiscoverSetup();
+    }
+  }
+
+  private dismissDialogs(): void {
+    this.editing.set(null);
+    this.editingTags.set(null);
+    this.uploadDrafts.set(null);
+    this.noting.set(false);
+    this.addingTrack.set(null);
+    this.playlistMenu.set(false);
+    this.playlistSortOpen.set(false);
   }
 
   ensureTagCatalog(): void {
