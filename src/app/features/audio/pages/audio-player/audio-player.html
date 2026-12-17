@@ -149,6 +149,8 @@
           emptyMessage="Esta lista está vacía. Añade canciones desde Inicio."
           mode="playlist"
           [reordering]="reordering()"
+          [knownArtists]="knownArtistNames()"
+          (artist)="askArtist($event)"
           (selected)="playVisible($event)"
           (edit)="openEdit($event)"
           (archive)="archiveTrack($event)"
@@ -306,6 +308,8 @@
             [errorMessage]="libraryError()"
             emptyMessage="Ninguna canción coincide."
             mode="library"
+            [knownArtists]="knownArtistNames()"
+            (artist)="askArtist($event)"
             (selected)="playSearchResult($event)"
             (edit)="openEdit($event)"
             (archive)="archiveTrack($event)"
@@ -813,7 +817,7 @@
                   <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeRecent(), track, 'Escuchado hace poco')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
-                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                    <span class="hit-sub" [class.artist-choice]="artistChoices(track.artist ?? '', knownArtistNames()).length > 1" (click)="pressArtists(track, $event)">{{ track.artist || 'Sin artista' }}</span>
                   </button>
                 }
               </div>
@@ -835,7 +839,7 @@
                   <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeMostPlayed(), track, 'Lo que más escuchas')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
-                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                    <span class="hit-sub" [class.artist-choice]="artistChoices(track.artist ?? '', knownArtistNames()).length > 1" (click)="pressArtists(track, $event)">{{ track.artist || 'Sin artista' }}</span>
                   </button>
                 }
               </div>
@@ -847,7 +851,7 @@
                   <button type="button" class="hit-card" [class.playing]="player.current()?.id === track.id" [class.archived]="track.archived" [class.off-server]="track.stored === false" (click)="playShelf(homeAdded(), track, 'Añadido recientemente')">
                     <span class="hit-art" [style.background]="cover(track.artist || trackTitle(track)).background" aria-hidden="true">{{ cover(track.artist || trackTitle(track)).initials }}@if (playlistCoverUrl({ coverAudioId: track.id }, 192); as src) {<img class="art-img" [src]="src" alt="" loading="lazy" decoding="async" (error)="playlistCoverFailed({ coverAudioId: track.id })" />}</span>
                     <span class="hit-name" [attr.title]="trackTitle(track)">{{ trackTitle(track) }}</span>
-                    <span class="hit-sub">{{ track.artist || 'Sin artista' }}</span>
+                    <span class="hit-sub" [class.artist-choice]="artistChoices(track.artist ?? '', knownArtistNames()).length > 1" (click)="pressArtists(track, $event)">{{ track.artist || 'Sin artista' }}</span>
                   </button>
                 }
               </div>
@@ -881,6 +885,8 @@
           [errorMessage]="libraryError()"
           [emptyMessage]="filtersActive() ? 'Nada coincide con los filtros.' : 'Tu biblioteca está vacía. Sube música con el botón +.'"
           mode="library"
+          [knownArtists]="knownArtistNames()"
+          (artist)="askArtist($event)"
           (selected)="playVisible($event)"
           (edit)="openEdit($event)"
           (archive)="archiveTrack($event)"
@@ -921,7 +927,7 @@
     <button type="button" class="btn btn-primary" (click)="updates.reload()">Recargar</button>
   </div>
 }
-<app-player-bar (openSource)="openQueueSource($event)" (openArtist)="searchArtist($event)" (openLists)="openCurrentLists()"></app-player-bar>
+<app-player-bar (openSource)="openQueueSource($event)" (openArtist)="askArtist($event)" (openLists)="openCurrentLists()"></app-player-bar>
 
 <input
   #fileInput
@@ -990,6 +996,21 @@
         <button type="button" class="btn btn-ghost" [disabled]="notingBusy()" (click)="closeNote()">Cancelar</button>
         <button type="button" class="btn" [disabled]="notingBusy() || !noteTitle().trim()" (click)="saveNote()">Añadir</button>
       </footer>
+    </div>
+  </div>
+}
+
+@if (artistPicker().length) {
+  <div class="dialog-backdrop" (click)="dismissArtistPicker()">
+    <div class="dialog artist-picker" role="dialog" aria-labelledby="artist-picker-title" (click)="$event.stopPropagation()">
+      <header class="dialog-header">
+        <h2 id="artist-picker-title">Elige un artista</h2>
+      </header>
+      <div class="artist-picker-list">
+        @for (name of artistPicker(); track name) {
+          <button type="button" (click)="chooseArtist(name)">{{ name }}</button>
+        }
+      </div>
     </div>
   </div>
 }

@@ -423,6 +423,20 @@ describe('AudioPlayer', () => {
     expect(location.search).toBe('');
     expect(fixture.componentInstance.filtersActive()).toBe(false);
   });
+
+  it('lists the artists of a shared credit and opens the one that is chosen', async () => {
+    fixture.componentInstance.askArtist('Ana, Bruno');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#artist-picker-title')?.textContent).toContain('Elige un artista');
+    const names = [...root.querySelectorAll('.artist-picker-list button')].map((button) => button.textContent?.trim());
+    expect(names).toEqual(['Ana', 'Bruno']);
+    (root.querySelectorAll('.artist-picker-list button')[1] as HTMLButtonElement).click();
+    expect(fixture.componentInstance.artistPicker()).toEqual([]);
+    expect(fixture.componentInstance.artistFilter()).toBe('Bruno');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    http.match(() => true).forEach((request) => request.flush([]));
+  });
 });
 
 describe('sortArtists', () => {

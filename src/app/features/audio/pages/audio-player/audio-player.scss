@@ -1486,6 +1486,28 @@
   }
 }
 
+.hit-sub.artist-choice {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.artist-picker-list {
+  padding: 0.2rem 0.4rem 0.8rem;
+  overflow: auto;
+
+  button {
+    width: 100%;
+    min-height: 48px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    padding: 0 0.9rem;
+    font-weight: 650;
+  }
+}
+
 .server-row {
   display: flex;
   align-items: center;

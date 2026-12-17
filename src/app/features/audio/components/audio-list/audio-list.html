@@ -67,7 +67,7 @@
               @if (row.entry.track && secondaryOf(row.entry.track)) {
                 <span class="alt" [attr.title]="secondaryOf(row.entry.track)">{{ secondaryOf(row.entry.track) }}</span>
               }
-              <span class="sub" [attr.title]="row.entry.track ? (subtitleOf(row.entry.track) || null) : null">{{ row.entry.track ? (subtitleOf(row.entry.track) || 'Sin artista') : 'Ya no está en la biblioteca' }}</span>
+              <span class="sub" [class.artist-choice]="artistCount(row.entry.track) > 1" [attr.title]="row.entry.track ? (subtitleOf(row.entry.track) || null) : null" (click)="pressArtist(row.entry.track, $event)">{{ row.entry.track ? (subtitleOf(row.entry.track) || 'Sin artista') : 'Ya no está en la biblioteca' }}</span>
             </span>
             <span class="dur">{{ row.entry.track ? clock(row.entry.track.durationSeconds) : '—' }}</span>
           </button>

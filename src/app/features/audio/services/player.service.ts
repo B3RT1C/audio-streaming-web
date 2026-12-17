@@ -84,6 +84,8 @@ export class PlayerService {
   private interruptActive = false;
   private interruptRetries = 0;
   private interruptTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the platform last paused us while we still meant to play. A second pause that soon means another app took the audio. */
+  private lastExternalPause = 0;
   private static readonly MAX_INTERRUPT_RETRIES = 6;
   /** Fraction of the current volume while another sound is ducking us. */
   private static readonly DUCK_GAIN = 0.3;
@@ -395,8 +397,18 @@ export class PlayerService {
         this.reactToInterruption();
         return;
       }
-      // The phone paused us (screen off, or the pause arrived before the page was hidden).
-      // play() has to happen in this turn: a timer does not run once the screen is off.
+      const now = Date.now();
+      // A video (or another player) pauses us and then pauses the restart. Stop there
+      // instead of chopping the song against the other sound.
+      if (now - this.lastExternalPause < 700) {
+        this.playing.set(false);
+        this.publishPlaybackState();
+        this.reactToInterruption();
+        return;
+      }
+      this.lastExternalPause = now;
+      // The phone paused us with the screen off. play() has to happen in this turn:
+      // a timer does not run once the screen is off.
       this.publishPlaybackState();
       this.resumeInPlace(audio);
     });
@@ -409,7 +421,7 @@ export class PlayerService {
         return;
       }
       // A rebuffer is not a pause. Calling play() here cuts the song into little gaps.
-      if (audio.paused && !this.reachedEnd(audio)) {
+      if (audio.paused && !this.interruptHold && !this.reachedEnd(audio)) {
         this.resumeInPlace(audio);
       }
     });
@@ -809,18 +821,20 @@ export class PlayerService {
       if (document.visibilityState === 'hidden') {
         this.onPageHide();
         this.publishMetadata();
-        const audio = this.audio;
-        if (this.intendedPlaying && audio?.paused && !this.interruptHold && !this.reachedEnd(audio)) {
-          this.resume();
-        }
+        return;
+      }
+      if (this.nativeActive()) {
         return;
       }
       const audio = this.audio;
-      if (this.intendedPlaying && audio?.paused && !this.interruptHold) {
+      if (this.intendedPlaying && audio?.paused && !this.interruptHold && !this.platformInterrupted()) {
         this.resume();
       }
     });
     document.addEventListener('resume', () => {
+      if (this.nativeActive()) {
+        return;
+      }
       const audio = this.audio;
       if (this.intendedPlaying && audio?.paused && !this.interruptHold && !this.platformInterrupted()) {
         this.resume();
@@ -1279,10 +1293,13 @@ export class PlayerService {
     );
     this.interruptActive = true;
     this.applySessionType();
-    if (chosen === 'pause') {
+    const audio = this.audio;
+    // Restarting play() while the other sound still owns the output is what chops the song.
+    // Ducking only applies when this element is still allowed to sound.
+    if (chosen === 'pause' || audio?.paused) {
       this.interruptHold = true;
       this.ducked.set(false);
-      this.audio?.pause();
+      audio?.pause();
       this.playing.set(false);
       return;
     }
@@ -1739,10 +1756,22 @@ export class PlayerService {
     }
     if (state === 'buffering') {
       this.buffering.set(true);
-    } else if (state === 'playing' || state === 'time' || state === 'track') {
+    } else if (state === 'interrupted') {
+      this.interruptHold = true;
+      this.playing.set(false);
+      this.buffering.set(false);
+      return;
+    } else if (state === 'playing') {
+      this.interruptHold = false;
+      this.buffering.set(false);
+      this.playing.set(true);
+    } else if (state === 'time' || state === 'track') {
       this.buffering.set(false);
       this.playing.set(true);
     } else if (state === 'paused' || state === 'ended' || state === 'error') {
+      if (state === 'paused' && this.intendedPlaying) {
+        this.interruptHold = true;
+      }
       this.playing.set(false);
       this.buffering.set(false);
     }

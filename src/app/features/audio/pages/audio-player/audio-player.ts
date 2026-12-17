@@ -103,6 +103,7 @@ import { AssignedTag, namesToAssigned, TagWrite } from '../../utils/tag-assignme
 import { randomSeed } from '../../utils/playback-queue';
 import { SEARCH_DEBOUNCE_MS } from '../../utils/search-query';
 import { UPLOAD_ACCEPT, validateUploadFile } from '../../utils/upload-rules';
+import { artistChoices } from '../../utils/artist-credit';
 import {
   addServer,
   inDesktopApp,
@@ -134,6 +135,7 @@ interface TagEditTarget {
   },
 })
 export class AudioPlayer implements OnInit {
+  protected readonly artistChoices = artistChoices;
   private readonly audioService = inject(AudioService);
   private readonly playlistService = inject(PlaylistService);
   private readonly catalogService = inject(CatalogService);
@@ -386,6 +388,25 @@ export class AudioPlayer implements OnInit {
   readonly playlistTags = signal<string[]>([]);
   readonly results = signal<Track[]>([]);
   readonly catalog = signal<Track[]>([]);
+  /** Names from the artist catalog and from songs already loaded, so a band stays one name. */
+  readonly knownArtistNames = computed(() => {
+    const names = new Set<string>();
+    for (const artist of this.artists()) {
+      const name = artist.name.trim();
+      if (name) {
+        names.add(name);
+      }
+    }
+    for (const track of this.catalog()) {
+      const name = track.artist?.trim();
+      if (name) {
+        names.add(name);
+      }
+    }
+    return [...names];
+  });
+  /** More than one artist on the song the user just pressed. */
+  readonly artistPicker = signal<string[]>([]);
   readonly playlists = signal<Playlist[]>([]);
   readonly playlistQuery = signal('');
   readonly playlistTagFilters = signal<string[]>([]);
@@ -1334,6 +1355,34 @@ export class AudioPlayer implements OnInit {
       return;
     }
     this.addingTrack.set(track);
+  }
+
+  askArtist(name: string): void {
+    const names = artistChoices(name, this.knownArtistNames());
+    if (names.length > 1) {
+      this.artistPicker.set(names);
+      return;
+    }
+    this.searchArtist(names[0] ?? name);
+  }
+
+  chooseArtist(name: string): void {
+    this.artistPicker.set([]);
+    this.searchArtist(name);
+  }
+
+  dismissArtistPicker(): void {
+    this.artistPicker.set([]);
+  }
+
+  pressArtists(track: Track, event: Event): void {
+    const credit = track.artist?.trim() ?? '';
+    if (artistChoices(credit, this.knownArtistNames()).length < 2) {
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    this.askArtist(credit);
   }
 
   searchArtist(name: string): void {
@@ -2537,6 +2586,7 @@ export class AudioPlayer implements OnInit {
     this.addingTrack.set(null);
     this.playlistMenu.set(false);
     this.playlistSortOpen.set(false);
+    this.artistPicker.set([]);
   }
 
   ensureTagCatalog(): void {
