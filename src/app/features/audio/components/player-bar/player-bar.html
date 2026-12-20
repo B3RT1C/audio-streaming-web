@@ -85,6 +85,16 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
       }
     </button>
+    <button
+      type="button"
+      class="icon more"
+      aria-label="Más opciones"
+      [attr.aria-expanded]="trackMenuOpen()"
+      [disabled]="!player.current()"
+      (click)="toggleTrackMenu($event)"
+    >
+      <span></span><span></span><span></span>
+    </button>
     <button type="button" class="icon queue-link" [attr.aria-label]="'Cola: ' + player.queue().length + ' canciones'" [attr.title]="'Cola (' + player.queue().length + ')'" (click)="open()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 11h12M4 16h7"/><path class="solid" d="m15 14 6 3.5-6 3.5z"/></svg>
       <span class="queue-count">{{ player.queue().length }}</span>
@@ -207,8 +217,11 @@
           }
         </p>
       </div>
-      <button type="button" class="icon lists" aria-label="Listas de la canción" [disabled]="!player.current()" (click)="showLists()">
+      <button type="button" class="icon lists" [attr.aria-label]="listsLabel()" [disabled]="!player.current()" (click)="showLists()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h9.5A1.5 1.5 0 0 1 15 7v8.5a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15.5V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M5.5 9h6M5.5 12h4"/><path d="M18.5 13.5v7M15 17h7"/></svg>
+        @if (listsBadge(); as badge) {
+          <span class="lists-badge">{{ badge }}</span>
+        }
       </button>
       <button type="button" class="icon like" [class.on]="liked()" [attr.aria-pressed]="liked()" [attr.aria-label]="liked() ? 'Quitar de Me gusta' : 'Añadir a Me gusta'" [disabled]="!player.current() || likes.busy()" (click)="toggleLike()">
         @if (liked()) {
@@ -216,6 +229,16 @@
         } @else {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.2 0 3.7 1.2 5.2 3 1.5-1.8 3-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>
         }
+      </button>
+      <button
+        type="button"
+        class="icon more"
+        aria-label="Más opciones"
+        [attr.aria-expanded]="trackMenuOpen()"
+        [disabled]="!player.current()"
+        (click)="toggleTrackMenu($event)"
+      >
+        <span></span><span></span><span></span>
       </button>
     </div>
     <label class="seek seek-lg">
@@ -286,6 +309,44 @@
       </button>
     </div>
   </section>
+}
+
+@if (trackMenuOpen() && player.current(); as track) {
+  <button type="button" class="track-menu-backdrop" aria-label="Cerrar menú" (click)="closeTrackMenu()"></button>
+  <div class="track-sheet" role="menu">
+    <p class="track-sheet-title" [attr.title]="titleOf(track)">{{ titleOf(track) }}</p>
+    @if (track.stored !== false) {
+      <button type="button" role="menuitem" (click)="requestPlayNext()">Reproducir a continuación</button>
+      <button type="button" role="menuitem" (click)="requestQueue()">Añadir a la cola</button>
+    }
+    <button type="button" role="menuitem" [disabled]="!likes.ready() || likes.busy()" (click)="requestLikeFromMenu()">{{ liked() ? 'Quitar de Me gusta' : 'Añadir a Me gusta' }}</button>
+    <button type="button" role="menuitem" (click)="requestEdit()">Editar</button>
+    <button type="button" role="menuitem" [attr.title]="track.archived ? 'Vuelve a la lista normal' : 'La dejas en gris, pendiente de borrar o no'" (click)="requestArchive()">{{ track.archived ? 'Activar' : 'Desactivar' }}</button>
+    <button type="button" role="menuitem" [attr.aria-label]="'Listas de ' + titleOf(track)" (click)="requestListsFromMenu()">Listas</button>
+    <button type="button" role="menuitem" class="danger" [attr.aria-label]="'Eliminar ' + titleOf(track)" (click)="requestDelete()">Borrar</button>
+  </div>
+}
+
+@if (trackMenuNotice()) {
+  <p class="track-menu-notice" role="status">{{ trackMenuNotice() }}</p>
+}
+
+@if (pendingDelete(); as pending) {
+  <div class="track-dialog-backdrop" (click)="cancelDelete()">
+    <div class="track-dialog" role="alertdialog" aria-modal="true" aria-labelledby="player-delete-title" (click)="$event.stopPropagation()">
+      <div class="track-dialog-header">
+        <h2 id="player-delete-title">Borrar canción</h2>
+        <p class="track-dialog-subtitle">{{ titleOf(pending) }}</p>
+      </div>
+      <div class="track-dialog-body">
+        <p class="hint">Se borra de la biblioteca y de todas las listas. El archivo desaparece.</p>
+      </div>
+      <div class="track-dialog-actions">
+        <button type="button" class="btn btn-ghost" (click)="cancelDelete()">Cancelar</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Sí, borrar</button>
+      </div>
+    </div>
+  </div>
 }
 
 <audio #audio playsinline preload="auto"></audio>

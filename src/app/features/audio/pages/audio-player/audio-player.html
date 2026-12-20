@@ -927,7 +927,15 @@
     <button type="button" class="btn btn-primary" (click)="updates.reload()">Recargar</button>
   </div>
 }
-<app-player-bar (openSource)="openQueueSource($event)" (openArtist)="askArtist($event)" (openLists)="openCurrentLists()"></app-player-bar>
+<app-player-bar
+  [playlistCount]="currentPlaylistIds().size"
+  (openSource)="openQueueSource($event)"
+  (openArtist)="askArtist($event)"
+  (openLists)="openCurrentLists()"
+  (editTrack)="openEdit($event)"
+  (archiveTrack)="archiveTrack($event)"
+  (deleteTrack)="deleteTrack($event)"
+></app-player-bar>
 
 <input
   #fileInput
