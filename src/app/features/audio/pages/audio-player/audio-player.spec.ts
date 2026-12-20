@@ -1,11 +1,16 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { PLAYER_SESSION_STORAGE_KEY } from '../../utils/player-session';
 import { AudioPlayer } from './audio-player';
 
 describe('AudioPlayer', () => {
   let fixture: ComponentFixture<AudioPlayer>;
   let http: HttpTestingController;
+
+  function flushMembershipRequests(): void {
+    http.match((request) => /\/audios\/\d+\/playlists$/.test(request.url)).forEach((request) => request.flush([]));
+  }
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -15,6 +20,7 @@ describe('AudioPlayer', () => {
 
     history.replaceState(history.state, '', '/');
     localStorage.removeItem('audio-streaming.play-events');
+    localStorage.removeItem(PLAYER_SESSION_STORAGE_KEY);
     fixture = TestBed.createComponent(AudioPlayer);
     http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
@@ -45,9 +51,13 @@ describe('AudioPlayer', () => {
     fixture.detectChanges();
     // «Inicio» asks the server for recent / most played tracks; no history in these tests.
     http.match((request) => request.url.includes('/stats/')).forEach((request) => request.flush([]));
+    flushMembershipRequests();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushMembershipRequests();
+    http.verify();
+  });
 
   it('shows the library returned by the API', () => {
     const text = fixture.nativeElement.textContent as string;
@@ -436,6 +446,92 @@ describe('AudioPlayer', () => {
     expect(fixture.componentInstance.artistFilter()).toBe('Bruno');
     await new Promise((resolve) => setTimeout(resolve, 350));
     http.match(() => true).forEach((request) => request.flush([]));
+  });
+
+  it('loads playlist membership for the playing song and updates the badge count immediately', () => {
+    const page = fixture.componentInstance;
+    const track = page.catalog()[0];
+    page.player.playTracks([track], track.id);
+    fixture.detectChanges();
+    http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/audios/4/playlists')).flush([7, 12]);
+    fixture.detectChanges();
+    expect([...page.currentPlaylistIds()].sort((a, b) => a - b)).toEqual([7, 12]);
+
+    page.player.fullView.set(true);
+    fixture.detectChanges();
+    const badge = fixture.nativeElement.querySelector('.lists-badge') as HTMLElement;
+    expect(badge?.textContent?.trim()).toBe('2');
+
+    page.addingTrack.set(track);
+    fixture.detectChanges();
+    http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/audios/4/playlists')).flush([7, 12]);
+    page.toggleTrackPlaylist({
+      id: 7,
+      name: 'Viaje',
+      itemCount: 9,
+      items: null,
+      tags: [],
+      tagItems: [],
+    });
+    http.expectOne((request) => request.method === 'DELETE' && request.url.endsWith('/playlists/7/items/4')).flush(null);
+    http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/playlists')).flush([
+      { id: 7, name: 'Viaje', itemCount: 8, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z' },
+    ]);
+    fixture.detectChanges();
+    expect([...page.currentPlaylistIds()]).toEqual([12]);
+    expect(fixture.nativeElement.querySelector('.lists-badge')?.textContent?.trim()).toBe('1');
+  });
+
+  it('archives the current song from the player options menu without leaving the player', () => {
+    const page = fixture.componentInstance;
+    const track = page.catalog()[0];
+    page.player.playTracks([track], track.id);
+    fixture.detectChanges();
+    http.expectOne((request) => request.method === 'GET' && request.url.endsWith('/audios/4/playlists')).flush([]);
+    page.player.fullView.set(true);
+    fixture.detectChanges();
+
+    const more = fixture.nativeElement.querySelector('.full-head button.more') as HTMLButtonElement;
+    more.click();
+    fixture.detectChanges();
+    http.match((request) => request.method === 'GET' && request.url.endsWith('/playlists')).forEach((request) =>
+      request.flush([
+        { id: 7, name: 'Viaje', itemCount: 9, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z' },
+      ]),
+    );
+    const deactivate = [...fixture.nativeElement.querySelectorAll('.track-sheet button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.trim() === 'Desactivar',
+    ) as HTMLButtonElement;
+    deactivate.click();
+    fixture.detectChanges();
+
+    const patch = http.expectOne((request) => request.method === 'PATCH' && request.url.endsWith('/audios/4'));
+    expect(patch.request.body).toEqual({ archived: true });
+    patch.flush({
+      id: 4,
+      name: 'song.mp3',
+      path: 'p',
+      extension: 'mp3',
+      title: 'Noche',
+      artist: 'Luna',
+      album: 'Azul',
+      durationSeconds: 95,
+      archived: true,
+    });
+    fixture.detectChanges();
+
+    expect(page.player.current()?.archived).toBe(true);
+    expect(page.catalog()[0]?.archived).toBe(true);
+    expect(page.player.fullView()).toBe(true);
+    expect(page.player.current()?.id).toBe(4);
+
+    (fixture.nativeElement.querySelector('.full-head button.more') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    http.match((request) => request.method === 'GET' && request.url.endsWith('/playlists')).forEach((request) => request.flush([]));
+    http.match((request) => /\/playlists\/\d+$/.test(request.url)).forEach((request) =>
+      request.flush({ id: 7, name: 'Me gusta', itemCount: 0, items: [] }),
+    );
+    expect(fixture.nativeElement.textContent).toContain('Activar');
   });
 });
 
