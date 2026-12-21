@@ -8,7 +8,7 @@ import { PlayerBar } from './player-bar';
 describe('PlayerBar', () => {
   const track = { id: 1, name: 'a.mp3', path: 'p', extension: 'mp3', title: 'Uno', artist: 'Ana', tags: [] } as unknown as Track;
 
-  function setup(volumeSupported: boolean) {
+  function setup(volumeSupported: boolean, playlistCount = 0) {
     TestBed.configureTestingModule({
       imports: [PlayerBar],
       providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -18,10 +18,17 @@ describe('PlayerBar', () => {
     player.playTracks([track], 1);
     player.setVolume(0.5);
     const fixture = TestBed.createComponent(PlayerBar);
+    fixture.componentRef.setInput('playlistCount', playlistCount);
     fixture.detectChanges();
     player.fullView.set(true);
     fixture.detectChanges();
     return { fixture, player };
+  }
+
+  function menuButton(root: HTMLElement, label: string): HTMLButtonElement {
+    return [...root.querySelectorAll('.track-sheet button')].find((node) =>
+      (node as HTMLButtonElement).textContent?.trim() === label,
+    ) as HTMLButtonElement;
   }
 
   it('has a volume slider and mute button in the full player, in sync with the bar', () => {
@@ -126,5 +133,68 @@ describe('PlayerBar', () => {
       expect(src.split('?').length).toBe(2);
       expect(src).toMatch(/\/audios\/1\/cover\?size=(128|512)$/);
     }
+  });
+
+  it('shows a playlist count badge on the lists icon when the song is in playlists', () => {
+    const { fixture } = setup(true, 0);
+    const root = fixture.nativeElement as HTMLElement;
+    const lists = root.querySelector('.full-head .lists') as HTMLButtonElement;
+    expect(lists.querySelector('.lists-badge')).toBeNull();
+    expect(lists.getAttribute('aria-label')).toBe('Listas de la canción');
+
+    fixture.componentRef.setInput('playlistCount', 3);
+    fixture.detectChanges();
+    expect(lists.querySelector('.lists-badge')?.textContent?.trim()).toBe('3');
+    expect(lists.getAttribute('aria-label')).toBe('Listas de la canción, en 3 listas');
+
+    fixture.componentRef.setInput('playlistCount', 1);
+    fixture.detectChanges();
+    expect(lists.querySelector('.lists-badge')?.textContent?.trim()).toBe('1');
+    expect(lists.getAttribute('aria-label')).toBe('Listas de la canción, en 1 lista');
+  });
+
+  it('opens track options from the full player and archives the current song', () => {
+    const { fixture, player } = setup(true);
+    const root = fixture.nativeElement as HTMLElement;
+    const archived: Track[] = [];
+    fixture.componentInstance.archiveTrack.subscribe((item) => archived.push(item));
+
+    const more = root.querySelector('.full-head button.more') as HTMLButtonElement;
+    expect(more.getAttribute('aria-label')).toBe('Más opciones');
+    more.click();
+    fixture.detectChanges();
+    expect(root.querySelector('.track-sheet')).not.toBeNull();
+    expect(root.textContent).toContain('Desactivar');
+    expect(root.textContent).toContain('Editar');
+    expect(root.textContent).toContain('Listas');
+    expect(root.textContent).toContain('Añadir a la cola');
+
+    menuButton(root, 'Desactivar').click();
+    fixture.detectChanges();
+    expect(archived.map((item) => item.id)).toEqual([track.id]);
+    expect(root.querySelector('.track-sheet')).toBeNull();
+    expect(player.current()?.id).toBe(track.id);
+  });
+
+  it('offers Activar when the current song is already archived', () => {
+    const { fixture, player } = setup(true);
+    player.syncCatalog([{ ...track, archived: true }]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    (root.querySelector('.full-head button.more') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Activar');
+    expect(root.textContent).not.toContain('Desactivar');
+  });
+
+  it('exposes the same track options from the desktop bar', () => {
+    const { fixture } = setup(true);
+    const root = fixture.nativeElement as HTMLElement;
+    const edited: Track[] = [];
+    fixture.componentInstance.editTrack.subscribe((item) => edited.push(item));
+    (root.querySelector('.desk-right button.more') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    menuButton(root, 'Editar').click();
+    expect(edited.map((item) => item.id)).toEqual([track.id]);
   });
 });

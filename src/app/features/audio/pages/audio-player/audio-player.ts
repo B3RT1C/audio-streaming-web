@@ -78,6 +78,7 @@ import {
 } from '../../utils/search-refine';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { LikesService, LIKES_PLAYLIST_NAME } from '../../services/likes.service';
+import { withPlaylistMembership } from '../../utils/playlist-membership';
 import { FilterToken, tokenForTag, uniqueTokens } from '../../utils/filter-tokens';
 import { PlayOrigin } from '../../utils/listen-clock';
 import { inferLibrarySource, QueueSource } from '../../utils/queue-source';
@@ -454,6 +455,8 @@ export class AudioPlayer implements OnInit {
   readonly savingTags = signal(false);
   readonly addingTrack = signal<Track | null>(null);
   readonly trackPlaylistIds = signal<ReadonlySet<number>>(new Set());
+  /** Playlist ids that hold the song currently in the player (for the lists badge). */
+  readonly currentPlaylistIds = signal<ReadonlySet<number>>(new Set());
   readonly trackPlaylistsLoading = signal(false);
   readonly playlistToggleBusy = signal<number | null>(null);
   readonly newPlaylistName = signal('');
@@ -918,7 +921,11 @@ export class AudioPlayer implements OnInit {
               if (this.addingTrack()?.id !== id) {
                 return;
               }
-              this.trackPlaylistIds.set(new Set(ids));
+              const membership = new Set(ids);
+              this.trackPlaylistIds.set(membership);
+              if (this.player.current()?.id === id) {
+                this.currentPlaylistIds.set(membership);
+              }
               this.trackPlaylistsLoading.set(false);
             },
             error: () => {
@@ -931,10 +938,25 @@ export class AudioPlayer implements OnInit {
           });
       });
     });
+    // Keep the player lists badge accurate for the song that is playing.
+    effect(() => {
+      const id = this.player.current()?.id;
+      if (id == null) {
+        untracked(() => this.currentPlaylistIds.set(new Set()));
+        return;
+      }
+      untracked(() => this.loadCurrentPlaylistMembership(id));
+    });
     // A heart in the player changes "Me gusta": refresh the playlist counts.
     effect(() => {
       if (this.likes.version() > 0) {
-        untracked(() => this.reloadPlaylists());
+        untracked(() => {
+          this.reloadPlaylists();
+          const id = this.player.current()?.id;
+          if (id != null) {
+            this.loadCurrentPlaylistMembership(id);
+          }
+        });
       }
     });
     this.destroyRef.onDestroy(() => {
@@ -1713,15 +1735,11 @@ export class AudioPlayer implements OnInit {
     const remove = this.trackPlaylistIds().has(playlist.id);
     this.playlistToggleBusy.set(playlist.id);
     const done = (): void => {
-      this.trackPlaylistIds.update((ids) => {
-        const next = new Set(ids);
-        if (remove) {
-          next.delete(playlist.id);
-        } else {
-          next.add(playlist.id);
-        }
-        return next;
-      });
+      const present = !remove;
+      this.trackPlaylistIds.update((ids) => withPlaylistMembership(ids, playlist.id, present));
+      if (this.player.current()?.id === track.id) {
+        this.currentPlaylistIds.update((ids) => withPlaylistMembership(ids, playlist.id, present));
+      }
       this.playlistToggleBusy.set(null);
       if (playlist.name === LIKES_PLAYLIST_NAME) {
         this.likes.note(track.id, !remove);
@@ -2060,6 +2078,25 @@ export class AudioPlayer implements OnInit {
         ),
       });
     }
+    // Keep the playing song (and queue rows) in step when metadata like archived changes.
+    this.player.syncCatalog([track]);
+  }
+
+  private loadCurrentPlaylistMembership(audioId: number): void {
+    this.playlistService
+      .idsContaining(audioId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ids) => {
+          if (this.player.current()?.id !== audioId) {
+            return;
+          }
+          this.currentPlaylistIds.set(new Set(ids));
+        },
+        error: () => {
+          // Badge stays empty rather than blocking playback.
+        },
+      });
   }
 
   private playShuffledList(tracks: Track[]): void {

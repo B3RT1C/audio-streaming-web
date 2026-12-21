@@ -275,9 +275,162 @@ svg {
   }
 
   .like,
-  .lists {
+  .lists,
+  .more {
     flex: none;
   }
+}
+
+.lists {
+  position: relative;
+}
+
+.lists-badge {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  min-width: 1.05rem;
+  padding: 0 0.18rem;
+  border-radius: 999px;
+  background: #2a2a30;
+  color: #e4e4e7;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+  text-align: center;
+}
+
+.more {
+  gap: 3px;
+  align-content: center;
+
+  span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+
+.track-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border: 0;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.track-sheet {
+  position: fixed;
+  z-index: 101;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(var(--tab-h) + var(--player-h) + 0.6rem);
+  background: #1c1c20;
+  border-radius: 16px;
+  padding: 0.4rem;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+
+  button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    padding: 0 0.9rem;
+    font-weight: 600;
+    color: inherit;
+  }
+
+  .danger {
+    color: #ffb4c0;
+  }
+}
+
+.track-sheet-title {
+  margin: 0;
+  padding: 0.7rem 0.9rem 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.track-menu-notice {
+  position: fixed;
+  z-index: 102;
+  left: 50%;
+  bottom: calc(var(--tab-h) + var(--player-h) + 1rem);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-radius: 999px;
+  background: #2a2a30;
+  color: #f4f4f5;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.track-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.track-dialog {
+  width: min(22rem, 100%);
+  border-radius: 16px;
+  background: #1c1c20;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.track-dialog-header {
+  padding: 1rem 1rem 0.35rem;
+
+  h2 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+}
+
+.track-dialog-subtitle {
+  margin: 0.35rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.track-dialog-body {
+  padding: 0.4rem 1rem 0.8rem;
+
+  .hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+}
+
+.track-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0 1rem 1rem;
 }
 
 .full-top {
@@ -1092,6 +1245,17 @@ svg {
 
   .queue-drop {
     background: #141416;
+  }
+
+  .track-sheet {
+    left: auto;
+    right: 1.5rem;
+    width: min(18rem, 70vw);
+    bottom: calc(var(--player-h) + 1rem);
+  }
+
+  .track-menu-notice {
+    bottom: calc(var(--player-h) + 1.2rem);
   }
 }
 
