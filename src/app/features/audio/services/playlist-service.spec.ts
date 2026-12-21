@@ -119,4 +119,15 @@ describe('PlaylistService', () => {
     expect(filtered.request.params.getAll('tag')).toEqual(['Noche', 'Pop']);
     filtered.flush([]);
   });
+
+  it('loads playlist ids that already contain a song', () => {
+    let ids: number[] = [];
+    service.idsContaining(11).subscribe((value) => {
+      ids = value;
+    });
+    const req = http.expectOne(config.url('/audios/11/playlists'));
+    expect(req.request.method).toBe('GET');
+    req.flush([7, 3, 'skip', null, 7]);
+    expect(ids).toEqual([7, 3, 7]);
+  });
 });

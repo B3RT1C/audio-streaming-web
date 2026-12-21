@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, output, signal, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, effect, ElementRef, HostListener, inject, input, output, signal, ViewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Track, trackAlbum, trackSecondary, trackShownAlbum, trackSubtitle, trackTitle } from '../../models/track';
 import { PlayerService } from '../../services/player.service';
@@ -6,6 +6,7 @@ import { LikesService } from '../../services/likes.service';
 import { PlaybackResolver } from '../../services/playback-resolver';
 import { coverArt } from '../../utils/cover-art';
 import { formatClock } from '../../utils/format-time';
+import { playlistCountBadge } from '../../utils/playlist-membership';
 import { RESTART_AFTER_SECONDS } from '../../utils/playback-queue';
 import { QueueSource, queueSourceLabel, queueSourceShort } from '../../utils/queue-source';
 import { songDragChoice, songDragOffset, songDragThreshold, songDragTransform } from '../../utils/song-drag';
@@ -53,6 +54,23 @@ export class PlayerBar implements AfterViewInit {
   readonly openArtist = output<string>();
   /** Lists button: the page edits which playlists hold the current song. */
   readonly openLists = output<void>();
+  /** How many playlists already hold the current song (player lists badge). */
+  readonly playlistCount = input(0);
+  readonly editTrack = output<Track>();
+  readonly archiveTrack = output<Track>();
+  readonly deleteTrack = output<Track>();
+  readonly trackMenuOpen = signal(false);
+  readonly trackMenuNotice = signal('');
+  private trackMenuNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly pendingDelete = signal<Track | null>(null);
+  readonly listsBadge = computed(() => playlistCountBadge(this.playlistCount()));
+  readonly listsLabel = computed(() => {
+    const count = this.playlistCount();
+    if (count <= 0) {
+      return 'Listas de la canción';
+    }
+    return count === 1 ? 'Listas de la canción, en 1 lista' : `Listas de la canción, en ${count} listas`;
+  });
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly sourceLabel = queueSourceLabel;
   readonly sourceShort = queueSourceShort;
@@ -216,6 +234,7 @@ export class PlayerBar implements AfterViewInit {
   close(): void {
     this.volumeOpen.set(false);
     this.queueHidden.set(true);
+    this.closeTrackMenu();
     this.expanded.set(false);
   }
 
@@ -243,6 +262,9 @@ export class PlayerBar implements AfterViewInit {
     if (!this.queueHidden() && !target?.closest('.queue-menu')) {
       this.queueHidden.set(true);
     }
+    if (this.trackMenuOpen() && !target?.closest('.track-sheet, .track-menu-backdrop, button.more')) {
+      this.closeTrackMenu();
+    }
   }
 
   goToSource(source: QueueSource): void {
@@ -254,7 +276,110 @@ export class PlayerBar implements AfterViewInit {
     if (!this.player.current()) {
       return;
     }
+    this.closeTrackMenu();
     this.openLists.emit();
+  }
+
+  toggleTrackMenu(event: Event): void {
+    event.stopPropagation();
+    if (!this.player.current()) {
+      return;
+    }
+    void this.likes.ensureLoaded();
+    this.trackMenuOpen.update((open) => !open);
+  }
+
+  closeTrackMenu(): void {
+    this.trackMenuOpen.set(false);
+  }
+
+  requestPlayNext(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    this.player.playNext(track);
+    this.notifyTrackMenu('Sonará a continuación');
+  }
+
+  requestQueue(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    this.player.addToQueue(track);
+    this.notifyTrackMenu('Añadida a la cola');
+  }
+
+  async requestLikeFromMenu(): Promise<void> {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    try {
+      const liked = await this.likes.toggle(track.id);
+      this.notifyTrackMenu(liked ? 'Añadida a Me gusta' : 'Quitada de Me gusta');
+    } catch {
+      this.notifyTrackMenu('No se pudo guardar en Me gusta');
+    }
+  }
+
+  requestEdit(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    this.editTrack.emit(track);
+  }
+
+  requestArchive(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    this.archiveTrack.emit(track);
+  }
+
+  requestListsFromMenu(): void {
+    this.showLists();
+  }
+
+  requestDelete(): void {
+    const track = this.player.current();
+    if (!track) {
+      return;
+    }
+    this.closeTrackMenu();
+    this.pendingDelete.set(track);
+  }
+
+  cancelDelete(): void {
+    this.pendingDelete.set(null);
+  }
+
+  confirmDelete(): void {
+    const track = this.pendingDelete();
+    this.pendingDelete.set(null);
+    if (!track) {
+      return;
+    }
+    this.deleteTrack.emit(track);
+  }
+
+  private notifyTrackMenu(message: string): void {
+    this.trackMenuNotice.set(message);
+    if (this.trackMenuNoticeTimer != null) {
+      clearTimeout(this.trackMenuNoticeTimer);
+    }
+    this.trackMenuNoticeTimer = setTimeout(() => {
+      this.trackMenuNotice.set('');
+      this.trackMenuNoticeTimer = null;
+    }, 2200);
   }
 
   goToArtist(name: string): void {
@@ -271,6 +396,9 @@ export class PlayerBar implements AfterViewInit {
   private readonly sleepClock = setInterval(() => this.sleepTick.set(Date.now()), 20_000);
   private readonly stopSleepClock = inject(DestroyRef).onDestroy(() => {
     clearInterval(this.sleepClock);
+    if (this.trackMenuNoticeTimer != null) {
+      clearTimeout(this.trackMenuNoticeTimer);
+    }
     this.detachSongDrag();
     this.cancelSettle();
   });
@@ -326,8 +454,20 @@ export class PlayerBar implements AfterViewInit {
     } else if (event.shiftKey && event.key === 'ArrowLeft') {
       event.preventDefault();
       this.player.previous();
-    } else if (event.key === 'Escape' && this.expanded()) {
-      this.close();
+    } else if (event.key === 'Escape') {
+      if (this.pendingDelete()) {
+        event.preventDefault();
+        this.cancelDelete();
+        return;
+      }
+      if (this.trackMenuOpen()) {
+        event.preventDefault();
+        this.closeTrackMenu();
+        return;
+      }
+      if (this.expanded()) {
+        this.close();
+      }
     }
   }
 
